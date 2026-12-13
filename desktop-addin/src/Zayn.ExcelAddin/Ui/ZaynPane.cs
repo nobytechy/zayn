@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using ExcelDna.Integration;
@@ -12,66 +13,41 @@ namespace Zayn.ExcelAddin.Ui;
 /// The Zayn chat, inside Excel's side panel.
 /// </summary>
 /// <remarks>
-/// Layout, top to bottom: brand header · quick-action buttons · conversation · input box.
+/// Layout, top to bottom: brand header · quick-action chips · conversation · input row.
+///
+/// Speed and honesty: answers come from local skills in milliseconds, so we never show a fake
+/// delay. The "thinking" dots appear only if an answer takes longer than a quarter of a second,
+/// which will mostly happen once the AI brain is connected.
 ///
 /// Threading: this control lives on Excel's main thread. Skills that read the workbook are
-/// queued with QueueAsMacro, so they run when Excel is ready (not while the user is mid-edit),
-/// then the answer is added to the conversation.
-///
-/// This is a native WinForms version: fast, no dependencies, works on Windows 7.
-/// A richer WhatsApp-style look can come later by hosting our React UI in WebView2.
+/// queued with QueueAsMacro so they run when Excel is ready (not while the user is mid-edit).
 /// </remarks>
 [ComVisible(true)]
 public sealed class ZaynPane : UserControl
 {
-    private readonly RichTextBox _conversation;
+    private const int ThinkingDelayMs = 250;
+    private const int EmSetCueBanner = 0x1501;   // Win32: placeholder text in a TextBox
+
+    private readonly ChatView _chat;
     private readonly TextBox _input;
     private readonly Button _send;
+    private readonly Timer _thinkingDelay = new() { Interval = ThinkingDelayMs };
     private bool _busy;
-
-    // Created once and reused: each Font holds a Windows GDI handle, a limited resource.
-    // Creating new fonts per message would leak handles over a long chat.
-    private readonly Font _nameFont = new(Brand.FontFamily, 9f, FontStyle.Bold);
-    private readonly Font _textFont = new(Brand.FontFamily, 10f, FontStyle.Regular);
 
     public ZaynPane()
     {
         BackColor = Color.White;
         Font = new Font(Brand.FontFamily, 10f);
 
-        var header = new Label
-        {
-            Text = "Zayn",
-            Dock = DockStyle.Top,
-            Height = 48,
-            BackColor = Brand.Primary,
-            ForeColor = Color.White,
-            Font = new Font(Brand.FontFamily, 14f, FontStyle.Bold),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(16, 0, 0, 0),
-        };
+        _chat = new ChatView { Dock = DockStyle.Fill };
 
-        var quickActions = new FlowLayoutPanel
+        _input = new TextBox
         {
             Dock = DockStyle.Top,
-            Height = 44,
-            Padding = new Padding(10, 8, 10, 0),
-            WrapContents = false,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font(Brand.FontFamily, 11f),
         };
-        quickActions.Controls.Add(QuickButton("Check my sheet"));
-        quickActions.Controls.Add(QuickButton("What's the total?"));
-
-        _conversation = new RichTextBox
-        {
-            Dock = DockStyle.Fill,
-            ReadOnly = true,
-            BorderStyle = BorderStyle.None,
-            BackColor = Color.White,
-            ScrollBars = RichTextBoxScrollBars.Vertical,
-            DetectUrls = false,
-        };
-
-        _input = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle };
+        _input.HandleCreated += (_, _) => SendMessage(_input.Handle, EmSetCueBanner, (IntPtr)1, "Ask about this sheet…");
         _input.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
@@ -81,43 +57,130 @@ public sealed class ZaynPane : UserControl
             }
         };
 
-        _send = new Button
-        {
-            Text = "Send",
-            Dock = DockStyle.Right,
-            Width = 64,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Brand.Primary,
-            ForeColor = Color.White,
-        };
-        _send.FlatAppearance.BorderSize = 0;
+        _send = RoundSendButton();
         _send.Click += (_, _) => Send(_input.Text);
 
-        var inputArea = new Panel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(10, 8, 10, 10) };
-        inputArea.Controls.Add(_input);
-        inputArea.Controls.Add(_send);
+        _thinkingDelay.Tick += (_, _) =>
+        {
+            _thinkingDelay.Stop();
+            if (_busy)
+            {
+                _chat.Thinking = true;   // only now: the answer is taking a moment
+            }
+        };
+
+        var inputHolder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 5, 8, 0) };
+        inputHolder.Controls.Add(_input);
+
+        var inputRow = new Panel { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(12, 10, 10, 10), BackColor = Color.White };
+        inputRow.Controls.Add(inputHolder);
+        inputRow.Controls.Add(_send);
+
+        var chips = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 42,
+            Padding = new Padding(8, 8, 8, 0),
+            WrapContents = false,
+            BackColor = Brand.ChatBackground,
+        };
+        chips.Controls.Add(Chip("Check my sheet"));
+        chips.Controls.Add(Chip("What's the total?"));
 
         // WinForms docking order: the Fill control is added FIRST, then the edges.
-        Controls.Add(_conversation);
-        Controls.Add(inputArea);
-        Controls.Add(quickActions);
-        Controls.Add(header);
+        Controls.Add(_chat);
+        Controls.Add(inputRow);
+        Controls.Add(chips);
+        Controls.Add(Header());
 
-        AddMessage("Zayn", Assistant.Greeting);
+        _chat.Add(Assistant.Greeting, fromUser: false);
     }
 
-    private Button QuickButton(string text)
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
+
+    protected override void Dispose(bool disposing)
     {
-        var button = new Button
+        if (disposing)
+        {
+            _thinkingDelay.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private static Control Header()
+    {
+        var header = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Brand.Primary };
+        var logo = new PictureBox
+        {
+            Location = new Point(14, 13),
+            Size = new Size(32, 32),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = Brand.Logo(),
+        };
+        var title = new Label
+        {
+            Text = "Zayn",
+            Location = new Point(54, 9),
+            AutoSize = true,
+            ForeColor = Color.White,
+            Font = new Font(Brand.FontFamily, 13f, FontStyle.Bold),
+        };
+        var subtitle = new Label
+        {
+            Text = "Your data analyst in Excel",
+            Location = new Point(55, 33),
+            AutoSize = true,
+            ForeColor = Color.FromArgb(220, 240, 234),
+            Font = new Font(Brand.FontFamily, 8.5f),
+        };
+        header.Controls.AddRange(new Control[] { logo, title, subtitle });
+        return header;
+    }
+
+    private Button Chip(string text)
+    {
+        var chip = new Button
         {
             Text = text,
             AutoSize = true,
             FlatStyle = FlatStyle.Flat,
             ForeColor = Brand.Primary,
             BackColor = Color.White,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 0, 6, 0),
+            Font = new Font(Brand.FontFamily, 9f),
         };
-        button.FlatAppearance.BorderColor = Brand.Primary;
-        button.Click += (_, _) => Send(text);
+        chip.FlatAppearance.BorderColor = Brand.Primary;
+        chip.Click += (_, _) => Send(text);
+        return chip;
+    }
+
+    private static Button RoundSendButton()
+    {
+        var button = new Button
+        {
+            Text = "➤",
+            Dock = DockStyle.Right,
+            Width = 36,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Brand.Primary,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Symbol", 11f),
+            Cursor = Cursors.Hand,
+        };
+        button.FlatAppearance.BorderSize = 0;
+
+        // Clip the square button to a circle whenever its size is known or changes.
+        void MakeRound(object? sender, EventArgs e)
+        {
+            using var path = new GraphicsPath();
+            path.AddEllipse(0, 0, button.Width, button.Height);
+            button.Region = new Region(path);
+        }
+
+        button.SizeChanged += MakeRound;
         return button;
     }
 
@@ -129,9 +192,10 @@ public sealed class ZaynPane : UserControl
             return;
         }
 
-        AddMessage("You", text);
+        _chat.Add(text, fromUser: true);
         _input.Clear();
         SetBusy(true);
+        _thinkingDelay.Start();
         Log.Debug("Chat: message sent");   // never log what was asked
 
         ExcelAsyncUtil.QueueAsMacro(() =>
@@ -153,30 +217,19 @@ public sealed class ZaynPane : UserControl
 
             OnUiThread(() =>
             {
-                AddMessage("Zayn", reply);
+                _thinkingDelay.Stop();
+                _chat.Thinking = false;
+                _chat.Add(reply, fromUser: false);
                 SetBusy(false);
+                _input.Focus();
             });
         });
-    }
-
-    private void AddMessage(string who, string text)
-    {
-        _conversation.SelectionStart = _conversation.TextLength;
-        _conversation.SelectionFont = _nameFont;
-        _conversation.SelectionColor = who == "You" ? Brand.MutedText : Brand.Primary;
-        _conversation.AppendText(who + Environment.NewLine);
-
-        _conversation.SelectionFont = _textFont;
-        _conversation.SelectionColor = Brand.Text;
-        _conversation.AppendText(text + Environment.NewLine + Environment.NewLine);
-        _conversation.ScrollToCaret();
     }
 
     private void SetBusy(bool busy)
     {
         _busy = busy;
         _send.Enabled = !busy;
-        _send.Text = busy ? "…" : "Send";
     }
 
     private void OnUiThread(Action action)

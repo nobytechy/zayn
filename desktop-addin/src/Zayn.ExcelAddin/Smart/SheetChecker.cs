@@ -104,7 +104,7 @@ internal static class SheetChecker
             var lastFilled = filled.Max(p => p.R);
             var span = lastFilled - firstFilled + 1;
             var gaps = cells.Where(p => p.R > firstFilled && p.R < lastFilled && g.IsEmpty(p.R, p.C)).ToList();
-            if (filled.Count >= 5 && gaps.Count > 0 && filled.Count >= 0.9 * span)
+            if (filled.Count >= 5 && gaps.Count > 0 && filled.Count >= 0.85 * span)
             {
                 issues.Add(Issue(1, $"Missing values in \"{name}\"",
                     "Every other row has a value here.", g, gaps));

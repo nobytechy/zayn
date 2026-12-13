@@ -1,0 +1,137 @@
+"""Generates samples/Zayn_Test_Workbook.xlsx: one sheet per Zayn feature, with planted mistakes.
+
+Run:  python tools/make_test_workbook.py
+Needs: pip install openpyxl
+
+Regenerate whenever a feature is added, and add its test to the "Start here" sheet.
+All names and amounts are fictional.
+"""
+from datetime import date, timedelta
+from pathlib import Path
+import random
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+OUT = Path(__file__).resolve().parent.parent / "samples" / "Zayn_Test_Workbook.xlsx"
+BRAND = "0F7B5F"
+HEADER_FONT = Font(bold=True, color="FFFFFF")
+HEADER_FILL = PatternFill("solid", fgColor=BRAND)
+NOTE_FONT = Font(italic=True, color="888888")
+
+
+def header(ws, titles, widths):
+    ws.append(titles)
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+        cell = ws.cell(row=1, column=i)
+        cell.font, cell.fill = HEADER_FONT, HEADER_FILL
+    ws.freeze_panes = "A2"
+
+
+def start_here(wb):
+    ws = wb.active
+    ws.title = "Start here"
+    ws.column_dimensions["A"].width = 6
+    ws.column_dimensions["B"].width = 34
+    ws.column_dimensions["C"].width = 70
+    ws["B1"] = "Zayn for Excel: test workbook"
+    ws["B1"].font = Font(bold=True, size=16, color=BRAND)
+    ws["B2"] = "Open a sheet, then Zayn → Ask Zayn. Tick each test when it behaves as expected."
+    ws["B2"].font = NOTE_FONT
+    tests = [
+        ("Sales", 'Ask: "What\'s the total?"', "Total Sales (and Qty), with =SUM(...). Dates and prices are NOT added up."),
+        ("Sales", 'Ask: "total sales per branch"', "4 branches with amounts + a =SUMIF(...) example"),
+        ("Sales", 'Ask: "average price by product"', "4 products with average price"),
+        ("Sales", 'Ask: "how many rows"', "Number of rows with data: 40"),
+        ("Sales", 'Ask: "highest sales"', "The single biggest sale"),
+        ("Mistakes", 'Ask: "check my sheet"', "#DIV/0! (D10), number stored as text (B4), typed number in formula column (D5), odd formulas (D6, D10), missing price (C8), duplicate row (row 7)"),
+        ("Salaries", "Save, close (Ctrl+W), reopen. Change John's Gross, type over Rudo's Net Pay, change Tendai's Deductions and back. Save, Ctrl+W.",
+         "Developer report: Alert with all three changes, names and %"),
+        ("(new)", "Ctrl+N, type a few numbers, Ctrl+W → Don't Save", "Report: Nothing to report (new entries only)"),
+        ("Cash", "Select B2:B8 → Help → Protect selected cells… → \"Cash\". Then change B4.", "Change recorded instantly for the protected range"),
+    ]
+    ws.append([])
+    ws.append(["✓", "Where / what to do", "Expected"])
+    for c in "ABC":
+        ws[f"{c}4"].font = Font(bold=True)
+    for sheet, do, expect in tests:
+        ws.append(["☐", f"{sheet}: {do}", expect])
+    for row in ws.iter_rows(min_row=5):
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+
+
+def sales(wb):
+    ws = wb.create_sheet("Sales")
+    header(ws, ["Date", "Branch", "Product", "Qty", "Price", "Sales"], [12, 14, 12, 8, 10, 12])
+    rnd = random.Random(2026)
+    branches = ["Avondale", "CBD", "Borrowdale", "Msasa"]
+    products = {"Beer": 2.5, "Wine": 8.0, "Whisky": 25.0, "Soda": 1.0}
+    start = date(2026, 12, 1)
+    for i in range(40):
+        product = rnd.choice(list(products))
+        r = i + 2
+        ws.append([start + timedelta(days=i % 12), rnd.choice(branches), product,
+                   rnd.randint(5, 60), products[product], f"=D{r}*E{r}"])
+        ws.cell(row=r, column=1).number_format = "dd mmm yyyy"
+        ws.cell(row=r, column=5).number_format = "#,##0.00"
+        ws.cell(row=r, column=6).number_format = "#,##0.00"
+
+
+def salaries(wb):
+    ws = wb.create_sheet("Salaries")
+    header(ws, ["Name", "Gross", "Deductions", "Net Pay"], [18, 10, 12, 10])
+    people = [("John Moyo", 500, 50), ("Rudo Banda", 600, 60), ("Tendai Ncube", 550, 55),
+              ("Chipo Dube", 400, 40), ("Farai Sibanda", 720, 80), ("Nyasha Phiri", 480, 45)]
+    for i, (name, gross, ded) in enumerate(people, start=2):
+        ws.append([name, gross, ded, f"=B{i}-C{i}"])
+    total = len(people) + 2
+    ws.append(["Total", f"=SUM(B2:B{total-1})", f"=SUM(C2:C{total-1})", f"=SUM(D2:D{total-1})"])
+    ws.cell(row=total, column=1).font = Font(bold=True)
+
+
+def mistakes(wb):
+    ws = wb.create_sheet("Mistakes")
+    header(ws, ["Item", "Qty", "Price", "Total", "Notes (planted mistake)"], [12, 8, 8, 10, 46])
+    rows = [
+        ["Beer", 10, 2, "=B2*C2", ""],
+        ["Wine", 5, 8, "=B3*C3", ""],
+        ["Water", "12", 1, "=B4*C4", "Qty stored as TEXT: SUM ignores it"],
+        ["Juice", 4, 3, 99, "Total TYPED over the formula"],
+        ["Soda", 6, 1, "=B6*C5", "Formula points at the wrong row (C5)"],
+        ["Beer", 10, 2, "=B7*C7", ""],  # exact DUPLICATE of row 2 (note left blank on purpose)
+        ["Snacks", 8, None, "=B8*C8", "Price missing (gap in the column)"],
+        ["Ice", 3, 0.5, "=B9*C9", ""],
+        ["Cups", 0, 2, "=C10/B10", "#DIV/0! error (and a different formula)"],
+    ]
+    for r in rows:
+        ws.append(r)
+    for r in range(2, 11):
+        ws.cell(row=r, column=5).font = NOTE_FONT
+
+
+def cash(wb):
+    ws = wb.create_sheet("Cash")
+    header(ws, ["Day", "Cash banked"], [14, 14])
+    for i, amount in enumerate([1250, 980, 1430, 1100, 1675, 2010], start=2):
+        ws.append([(date(2026, 12, 7) + timedelta(days=i - 2)).strftime("%a %d %b"), amount])
+    ws.append(["Week total", "=SUM(B2:B7)"])
+    ws["A8"].font = Font(bold=True)
+
+
+def main():
+    wb = Workbook()
+    start_here(wb)
+    sales(wb)
+    salaries(wb)
+    mistakes(wb)
+    cash(wb)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(OUT)
+    print(f"Wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()

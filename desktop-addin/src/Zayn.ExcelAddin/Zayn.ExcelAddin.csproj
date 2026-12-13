@@ -24,7 +24,7 @@
     <AssemblyName>Zayn.ExcelAddin</AssemblyName>
 
     <!-- Our product version. Bump on every release (semantic versioning: MAJOR.MINOR.PATCH). -->
-    <Version>0.9.0</Version>
+    <Version>0.10.0</Version>
     <Company>Zayn</Company>
     <Product>Zayn for Excel</Product>
   </PropertyGroup>

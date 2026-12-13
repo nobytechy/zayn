@@ -16,6 +16,8 @@ An analyst and an auditor inside every spreadsheet.
 | `dashboard/` | Owner dashboard | React, TypeScript, Vite (Netlify) |
 | `shared/` | Contracts shared by all parts (event format, AI operations) | JSON Schema |
 | `docs/` | Setup notes and architecture decisions | Markdown |
+| `samples/` | `Zayn_Test_Workbook.xlsx`: one sheet per feature, planted mistakes, test checklist | Excel |
+| `tools/` | `make_test_workbook.py` regenerates the test workbook | Python + openpyxl |
 
 ## Developer setup (Windows)
 

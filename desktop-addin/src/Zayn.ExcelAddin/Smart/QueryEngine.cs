@@ -53,6 +53,28 @@ internal sealed class Table
         return filled.Count > 0 && filled.Count(r => Number(r, c).HasValue) >= 0.6 * filled.Count;
     }
 
+    // Headers containing these words hold numbers that make no sense to add up:
+    // dates are numbers to Excel, and a "total price" or "total phone number" is meaningless.
+    private static readonly string[] NotSummableWords =
+    {
+        "date", "day", "month", "year", "time", "id", "code", "phone", "price", "rate", "percent", "%", "no", "number", "ref",
+    };
+
+    /// <summary>
+    /// Columns to use when the question doesn't name one ("what's the total?"):
+    /// numeric columns, minus dates, IDs, prices and rates.
+    /// </summary>
+    public bool IsDefaultMeasure(int c)
+    {
+        if (!IsNumeric(c))
+        {
+            return false;
+        }
+
+        var words = Regex.Split(Names[c].ToLowerInvariant(), @"[^\p{L}\p{N}%]+");
+        return !words.Any(w => NotSummableWords.Contains(w));
+    }
+
     /// <summary>Data cells of a column as an A1 range, e.g. "C2:C40", for formula suggestions.</summary>
     public string RangeOf(int c)
     {
@@ -174,7 +196,7 @@ internal static class QueryEngine
 
         var measures = plan.Measure is int m
             ? new List<int> { m }
-            : plan.Aggregate == Aggregate.Count ? new List<int>() : Enumerable.Range(0, table.Grid.Columns).Where(c => c != plan.GroupBy && table.IsNumeric(c)).ToList();
+            : plan.Aggregate == Aggregate.Count ? new List<int>() : Enumerable.Range(0, table.Grid.Columns).Where(c => c != plan.GroupBy && table.IsDefaultMeasure(c)).ToList();
 
         if (plan.Aggregate != Aggregate.Count && measures.Count == 0)
         {
