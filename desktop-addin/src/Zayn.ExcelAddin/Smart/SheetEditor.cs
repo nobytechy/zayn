@@ -8,7 +8,10 @@ using Zayn.ExcelAddin.Excel;
 namespace Zayn.ExcelAddin.Smart;
 
 /// <summary>One cell to write. Row and Column are Excel's own numbers (1 = row 1 / column A).</summary>
-internal sealed record CellEdit(int Row, int Column, object Value, bool AsText = false);
+/// <param name="AsText">Store as text (phone numbers: keep 263772123456, not 2.63772E+11).</param>
+/// <param name="IsR1C1">Value is a formula in R1C1 form ("=RC[-2]*RC[-1]"): the same formula as its neighbours.</param>
+/// <param name="Clear">Empty the cell (Value is ignored).</param>
+internal sealed record CellEdit(int Row, int Column, object Value, bool AsText = false, bool IsR1C1 = false, bool Clear = false);
 
 /// <summary>A change prepared for the user to confirm ("yes") before anything is written.</summary>
 internal sealed record PendingChange(string Sheet, string Summary, IReadOnlyList<CellEdit> Edits);
@@ -70,7 +73,15 @@ internal static class SheetEditor
                     Convert.ToString((object)cell.Formula, CultureInfo.InvariantCulture) ?? string.Empty,
                     Convert.ToString((object)cell.NumberFormat, CultureInfo.InvariantCulture) ?? "General"));
 
-                if (edit.AsText)
+                if (edit.Clear)
+                {
+                    cell.ClearContents();
+                }
+                else if (edit.IsR1C1)
+                {
+                    cell.FormulaR1C1 = Convert.ToString(edit.Value, CultureInfo.InvariantCulture);
+                }
+                else if (edit.AsText)
                 {
                     cell.NumberFormat = "@";   // keep 263772123456 as text, not 2.63772E+11
                     cell.Value2 = Convert.ToString(edit.Value, CultureInfo.InvariantCulture);

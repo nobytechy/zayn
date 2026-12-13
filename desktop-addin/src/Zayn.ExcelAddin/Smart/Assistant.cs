@@ -140,18 +140,43 @@ internal static class Assistant
             {
                 if (phone == null)
                 {
-                    return Say("I can't see a column of phone numbers on this sheet. Is there a header like \"Phone\" or \"Cell\"?");
+                    // Only when they clearly meant phones; "fix numbers stored as text" is the sheet fixer's.
+                    if (words.Overlaps(new[] { "phone", "phones", "mobile", "contacts", "263" }))
+                    {
+                        return Say("I can't see a column of phone numbers on this sheet. Is there a header like \"Phone\" or \"Cell\"?");
+                    }
                 }
-
-                if (format)
+                else if (format)
                 {
                     var (change, preview) = PhoneTools.PrepareFormat(data.Sheet, table, phone);
                     SheetEditor.Pending = change;
                     return Say(preview);
                 }
 
-                return Say(PhoneTools.Check(table, phone));
+                else
+                {
+                    return Say(PhoneTools.Check(table, phone));
+                }
             }
+        }
+
+        // 3b. "Clear duplicate rows": only on explicit request (two identical sales can be real)
+        if (words.Overlaps(new[] { "duplicate", "duplicates", "duplicated" }) &&
+            words.Overlaps(new[] { "clear", "remove", "delete", "empty" }))
+        {
+            var (change, preview) = SheetFixer.PrepareClearDuplicates(data.Sheet, data.Grid);
+            SheetEditor.Pending = change;
+            return Say(preview);
+        }
+
+        // 3c. "Fix / correct / clean this sheet": fix what Check my sheet finds, after "yes"
+        if (words.Overlaps(new[] { "fix", "correct", "repair", "clean", "tidy", "cleanup" }) &&
+            (words.Count <= 3 || words.Overlaps(new[] { "sheet", "this", "mistakes", "mistake", "errors", "error", "everything",
+                "it", "all", "data", "problems", "issues", "table", "text", "formulas", "spelling" })))
+        {
+            var (change, preview) = SheetFixer.Prepare(data.Sheet, data.Grid);
+            SheetEditor.Pending = change;
+            return Say(preview);
         }
 
         // 4. Edits
@@ -221,6 +246,7 @@ internal static class Assistant
         }
 
         var text = new StringBuilder($"# {result.Issues.Count} thing(s) worth a look\n> Checked {size}\n");
+        var fixable = SheetFixer.CountFixable(result.Issues);
         foreach (var issue in result.Issues)
         {
             var mark = issue.Severity >= 3 ? "⚠" : "•";
@@ -229,6 +255,11 @@ internal static class Assistant
                 .AppendLine($"{mark} {issue.Title}")
                 .AppendLine($"   {issue.Detail}")
                 .AppendLine($"   Where: {string.Join(", ", issue.Cells)}{more}");
+        }
+
+        if (fixable > 0)
+        {
+            text.AppendLine().Append($"> I can fix {fixable} of these cells for you: say \"fix my sheet\" to see exactly what I'd change.");
         }
 
         return text.ToString().TrimEnd();

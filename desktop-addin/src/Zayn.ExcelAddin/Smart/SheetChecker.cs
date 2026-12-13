@@ -2,12 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Zayn.ExcelAddin.Excel;
 
 namespace Zayn.ExcelAddin.Smart;
 
 /// <summary>One problem found on a sheet. Severity 1 (tidy-up) … 4 (likely wrong numbers).</summary>
-internal sealed record SheetIssue(int Severity, string Title, string Detail, IReadOnlyList<string> Cells, int CellCount);
+/// <summary>How Zayn would fix one cell: shown to the user before → after, then written on "yes".</summary>
+internal sealed record CellFix(string Address, string Column, string Before, string After, CellEdit Edit);
+
+/// <param name="Fixes">What Zayn can change to fix this, or null when only a person can decide.</param>
+/// <param name="NeedsDecision">Fixable, but only on the user's explicit say-so (e.g. clearing duplicates).</param>
+internal sealed record SheetIssue(int Severity, string Title, string Detail, IReadOnlyList<string> Cells, int CellCount,
+    IReadOnlyList<CellFix>? Fixes = null, bool NeedsDecision = false);
 
 internal sealed record CheckResult(string Sheet, int Rows, int Columns, IReadOnlyList<SheetIssue> Issues, string? Note);
 
@@ -75,27 +82,43 @@ internal static class SheetChecker
             // Rule 2: numbers stored as text. SUM and other totals silently skip them.
             if (textNumbers.Count > 0 && numbers.Count + formulas.Count >= textNumbers.Count)
             {
+                var fixes = textNumbers.Select(p =>
+                {
+                    var text = (string)g.Values[p.R, p.C]!;
+                    var number = ParseNumber(text);
+                    return Fix(g, p, name, $"\"{text}\" stored as text", Number(number), number);
+                }).ToList();
                 issues.Add(Issue(3, $"Numbers stored as text in \"{name}\"",
-                    "These look like numbers but Excel treats them as text, so totals ignore them.", g, textNumbers));
+                    "These look like numbers but Excel treats them as text, so totals ignore them.", g, textNumbers) with { Fixes = fixes });
             }
 
+            // The column's usual formula ("=RC[-2]*RC[-1]" in every row), if it has one. Total
+            // rows and SUM-style formulas are never part of the comparison: they're meant to differ.
+            var rowFormulas = formulas.Where(p => !IsTotal(g, p)).ToList();
+            var usual = rowFormulas.GroupBy(p => g.R1C1[p.R, p.C]).OrderByDescending(x => x.Count()).FirstOrDefault();
+            var hasUsual = usual != null && usual.Count() >= 3 && usual.Count() >= 0.6 * rowFormulas.Count;
+
             // Rule 3: typed numbers inside a column that is otherwise formulas. Classic overwritten total.
-            if (formulas.Count >= 3 && formulas.Count >= 0.6 * filled.Count && numbers.Count > 0)
+            var typed = numbers.Where(p => !IsTotal(g, p)).ToList();
+            if (formulas.Count >= 3 && formulas.Count >= 0.6 * filled.Count && typed.Count > 0)
             {
+                var fixes = hasUsual
+                    ? typed.Select(p => Fix(g, p, name, "typed " + g.Text(p.R, p.C), ToA1(usual!.Key, g, p), usual.Key, r1c1: true)).ToList()
+                    : null;
                 issues.Add(Issue(4, $"Typed numbers in a column of formulas (\"{name}\")",
-                    "Most of this column is calculated, but these cells were typed in. A formula may have been overwritten.", g, numbers));
+                    "Most of this column is calculated, but these cells were typed in. A formula may have been overwritten.", g, typed) with { Fixes = fixes });
             }
 
             // Rule 4: one formula that differs from the rest of its column. In R1C1 form,
             // "same formula, different row" looks identical, so a mismatch is a real difference.
-            if (formulas.Count >= 3)
+            if (hasUsual)
             {
-                var majority = formulas.GroupBy(p => g.R1C1[p.R, p.C]).OrderByDescending(x => x.Count()).First();
-                if (majority.Count() >= 3 && majority.Count() >= 0.6 * formulas.Count && majority.Count() < formulas.Count)
+                var odd = rowFormulas.Where(p => g.R1C1[p.R, p.C] != usual!.Key).ToList();
+                if (odd.Count > 0)
                 {
-                    var odd = formulas.Where(p => g.R1C1[p.R, p.C] != majority.Key).ToList();
+                    var fixes = odd.Select(p => Fix(g, p, name, g.Formulas[p.R, p.C], ToA1(usual!.Key, g, p), usual.Key, r1c1: true)).ToList();
                     issues.Add(Issue(3, $"Formula different from the rest of \"{name}\"",
-                        "The other cells in this column use the same calculation; these don't. Often a copy-paste slip.", g, odd));
+                        "The other cells in this column use the same calculation; these don't. Often a copy-paste slip.", g, odd) with { Fixes = fixes });
                 }
             }
 
@@ -121,6 +144,7 @@ internal static class SheetChecker
         // Rule 6: duplicate rows (every cell identical). Double-counted sales or payments.
         var seen = new Dictionary<string, int>();
         var duplicates = new List<(int R, int C)>();
+        var originals = new List<int>();
         for (var r = dataStart; r < g.Rows; r++)
         {
             var key = string.Join("\u001F", Enumerable.Range(0, g.Columns).Select(c => g.Text(r, c)));
@@ -129,9 +153,10 @@ internal static class SheetChecker
                 continue;
             }
 
-            if (seen.ContainsKey(key))
+            if (seen.TryGetValue(key, out var original))
             {
                 duplicates.Add((r, 0));
+                originals.Add(original);
             }
             else
             {
@@ -141,10 +166,27 @@ internal static class SheetChecker
 
         if (duplicates.Count > 0)
         {
+            // Fixable only on request: two identical rows can be two real, identical sales.
+            var fixes = new List<CellFix>();
+            for (var i = 0; i < duplicates.Count; i++)
+            {
+                var r = duplicates[i].R;
+                var label = $"row {g.FirstRow + r}";
+                var same = $"same as row {g.FirstRow + originals[i]}";
+                for (var c = 0; c < g.Columns; c++)
+                {
+                    if (!g.IsEmpty(r, c))
+                    {
+                        fixes.Add(new CellFix(g.Address(r, c), label, same, "(empty)",
+                            new CellEdit(g.FirstRow + r, g.FirstColumn + c, string.Empty, Clear: true)));
+                    }
+                }
+            }
+
             issues.Add(new SheetIssue(2, $"{duplicates.Count} duplicate row(s)",
                 "These rows are exact copies of an earlier row. They may be counted twice.",
                 duplicates.Take(MaxCellsListed).Select(p => "row " + (g.FirstRow + p.R).ToString(CultureInfo.InvariantCulture)).ToList(),
-                duplicates.Count));
+                duplicates.Count, fixes, NeedsDecision: true));
         }
 
         return issues.OrderByDescending(i => i.Severity).ToList();
@@ -177,8 +219,10 @@ internal static class SheetChecker
         {
             var ordered = group.OrderByDescending(x => x.Count).ToList();
             var minority = ordered.Skip(1).SelectMany(x => x.Cells).ToList();
+            var common = ordered[0].Text;
             yield return Issue(2, $"Same value typed differently in \"{name}\": {string.Join(" / ", ordered.Select(x => x.Text))}",
-                $"Most rows use \"{ordered[0].Text}\". Totals by {name} may count these separately.", g, minority);
+                $"Most rows use \"{common}\". Totals by {name} may count these separately.", g, minority)
+                with { Fixes = minority.Select(p => Fix(g, p, name, g.Text(p.R, p.C), common, common)).ToList() };
             if (++reported >= 5)
             {
                 yield break;
@@ -200,7 +244,8 @@ internal static class SheetChecker
                 if (rareEnough && Fuzzy.IsTypo(rare.Key, common.Key))
                 {
                     yield return Issue(2, $"Possible misspelling in \"{name}\": {rare.Shown} ({rare.Count} row(s))",
-                        $"Did you mean \"{common.Shown}\" ({common.Count} rows)? To fix: say \"change {rare.Shown} to {common.Shown}\".", g, rare.Cells);
+                        $"Did you mean \"{common.Shown}\" ({common.Count} rows)? To fix: say \"change {rare.Shown} to {common.Shown}\".", g, rare.Cells)
+                        with { Fixes = rare.Cells.Select(p => Fix(g, p, name, g.Text(p.R, p.C), common.Shown, common.Shown)).ToList() };
                     if (++reported >= 5)
                     {
                         yield break;
@@ -212,6 +257,58 @@ internal static class SheetChecker
 
     private static SheetIssue Issue(int severity, string title, string detail, Grid g, List<(int R, int C)> cells) =>
         new(severity, title, detail, cells.Take(MaxCellsListed).Select(p => g.Address(p.R, p.C)).ToList(), cells.Count);
+
+    private static CellFix Fix(Grid g, (int R, int C) p, string column, string before, string after, object value, bool r1c1 = false) =>
+        new(g.Address(p.R, p.C), column, before, after, new CellEdit(g.FirstRow + p.R, g.FirstColumn + p.C, value, IsR1C1: r1c1));
+
+    /// <summary>
+    /// A total row ("Total", "Grand total" in the row) or a SUM-style formula over a range: meant
+    /// to differ from the rows above, so never "corrected" to match them.
+    /// </summary>
+    private static bool IsTotal(Grid g, (int R, int C) p)
+    {
+        var formula = g.Formulas[p.R, p.C].ToUpperInvariant();
+        if (formula.Contains(":") && Regex.IsMatch(formula, @"\b(SUM|SUBTOTAL|AVERAGE|COUNT|COUNTA|MAX|MIN|AGGREGATE|SUMIF|SUMIFS|SUMPRODUCT)\("))
+        {
+            return true;
+        }
+
+        // The row's label, to the LEFT of the cell, starts with "Total", "Grand total", "Subtotal".
+        // (Not just "contains": a note like "Total typed over the formula" isn't a total row.)
+        for (var c = 0; c < p.C; c++)
+        {
+            if (g.Values[p.R, c] is string s && Regex.IsMatch(s, @"^\s*(grand\s+|sub\s*-?\s*)?totals?\b", RegexOptions.IgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>"=RC[-2]*RC[-1]" for row 5, column D → "=B5*C5": how the user would see the formula.</summary>
+    internal static string ToA1(string r1c1, Grid g, (int R, int C) p) =>
+        ToA1(r1c1, g.FirstRow + p.R, g.FirstColumn + p.C);
+
+    internal static string ToA1(string r1c1, int row, int column) =>
+        Regex.Replace(r1c1, @"(?<![A-Za-z_\d.])R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?(?![A-Za-z_\d(])", m =>
+        {
+            static (int Value, bool Absolute) Part(Group group, int here) =>
+                !group.Success ? (here, false)
+                : group.Value.StartsWith("[", StringComparison.Ordinal)
+                    ? (here + int.Parse(group.Value.Trim('[', ']'), CultureInfo.InvariantCulture), false)
+                    : (int.Parse(group.Value, CultureInfo.InvariantCulture), true);
+
+            var (r, rowAbsolute) = Part(m.Groups[1], row);
+            var (c, columnAbsolute) = Part(m.Groups[2], column);
+            return (columnAbsolute ? "$" : string.Empty) + CellText.ColumnLetters(c) +
+                   (rowAbsolute ? "$" : string.Empty) + r.ToString(CultureInfo.InvariantCulture);
+        });
+
+    private static double ParseNumber(string text) =>
+        double.Parse(text.Trim().Replace(",", string.Empty).TrimStart('$', '£', '€').Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
+
+    private static string Number(double value) => value.ToString("0.##########", CultureInfo.InvariantCulture);
 
     private static bool LooksNumeric(string text)
     {

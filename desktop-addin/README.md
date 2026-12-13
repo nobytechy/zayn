@@ -87,7 +87,8 @@ desktop-addin/
    │  ├─ DateWords.cs          "this week", "November", 13/12/2026 (day first), per day/week/month
    │  ├─ BrainClient.cs        asks the backend's AI for a plan (background thread)
    │  ├─ SheetReader.cs        active sheet → Grid (3 bulk COM reads, shared by skills)
-   │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
+   │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder (+ how to fix each)
+   │  ├─ SheetFixer.cs         "Fix my sheet": safe fixes after yes; the rest explained
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)
    ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/
