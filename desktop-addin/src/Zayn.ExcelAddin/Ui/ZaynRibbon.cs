@@ -45,6 +45,13 @@ public sealed class ZaynRibbon : ExcelRibbon
                   screentip='Ask Zayn'
                   supertip='Open the Zayn panel beside your sheet.'
                   onAction='OnAskZayn' />
+          <button id='protectCells'
+                  label='Protect cells'
+                  size='large'
+                  imageMso='ReviewProtectSheet'
+                  screentip='Protect the selected cells'
+                  supertip='Select important cells (cash, stock, totals), click here and give them a name. Zayn records every change to them.'
+                  onAction='OnProtectCells' />
           <button id='watchStatus'
                   size='large'
                   getLabel='GetWatchLabel'
@@ -106,6 +113,43 @@ public sealed class ZaynRibbon : ExcelRibbon
             ? "No cells are protected in this workbook. Click to see how to protect them."
             : $"Zayn is watching {ChangeWatcher.ActiveWatchedRanges} range(s) in this workbook. Click to see recent changes.";
 
+    /// <summary>One question, then done: select cells → click → name them → watched.</summary>
+    public void OnProtectCells(IRibbonControl control)
+    {
+        try
+        {
+            Log.Info("Ribbon: Protect cells clicked");
+            var friendly = Microsoft.VisualBasic.Interaction.InputBox(
+                "What are these cells? For example: Cash, Stock, Sales total.\n\n" +
+                "Zayn will record every change made to them.",
+                "Zayn – Protect cells",
+                "Cash");
+
+            if (string.IsNullOrWhiteSpace(friendly))
+            {
+                return;   // the user pressed Cancel
+            }
+
+            var result = WatchSetup.ProtectSelection(friendly);
+            if (result.Ok)
+            {
+                Log.Info("Watch range created");
+                ChangeWatcher.RefreshNow();
+            }
+
+            Show(result.Message);
+        }
+        catch (COMException ex) when (ExcelBusy.IsBusy(ex))
+        {
+            Show(ExcelBusy.UserMessage);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Protect cells failed", ex);
+            Show("Sorry, Zayn couldn't protect those cells.\n\n" + ex.Message);
+        }
+    }
+
     /// <summary>Shows how to start watching, or the most recent recorded changes.</summary>
     public void OnWatchStatus(IRibbonControl control)
     {
@@ -117,11 +161,8 @@ public sealed class ZaynRibbon : ExcelRibbon
 
             if (ChangeWatcher.ActiveWatchedRanges == 0)
             {
-                Show("To protect important cells (cash, stock, totals):\n\n" +
-                     "1. Select the cells.\n" +
-                     "2. Click the Name Box (left of the formula bar).\n" +
-                     "3. Type a name starting with ZAYN_, e.g. ZAYN_Cash, and press Enter.\n\n" +
-                     "Then click this button again: Zayn starts watching straight away.");
+                Show("No cells are protected in this workbook yet.\n\n" +
+                     "Select the important cells (cash, stock, totals), then click Protect cells.");
                 return;
             }
 
@@ -156,6 +197,7 @@ public sealed class ZaynRibbon : ExcelRibbon
         ChangeKind.Unreported => $"⚠ {r.Sheet}!{r.Address}: {r.Before} → {r.After} (Excel never reported this edit)",
         ChangeKind.Bulk => $"⚠ {r.After}",
         ChangeKind.Structural => $"⚠ Rows/columns changed at {r.Sheet}!{r.Address} ({r.RangeName})",
+        ChangeKind.WatchDefinition when r.Before == "(did not exist)" => $"✚ Started watching {r.Address}",
         ChangeKind.WatchDefinition => $"⚠ Watch range {r.Address}: {r.Before} → {r.After}",
         _ => $"⚠ {r.Address}: {r.Before} → {r.After}",
     };

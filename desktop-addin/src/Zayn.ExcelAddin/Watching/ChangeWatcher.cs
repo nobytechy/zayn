@@ -559,7 +559,13 @@ internal static class ChangeWatcher
                 Recent.RemoveAt(0);
             }
 
-            ChangesThisSession++;
+            // A newly protected range is recorded (it's part of the audit trail: who started
+            // watching what, when) but isn't an alert, so it doesn't turn the button amber.
+            var isNewWatch = record.Kind == ChangeKind.WatchDefinition && record.Before == "(did not exist)";
+            if (!isNewWatch)
+            {
+                ChangesThisSession++;
+            }
 
             // Privacy rule: the log says WHAT KIND of change happened, never the values.
             Log.Info($"Recorded {record.Kind}" + (record.FormulaReplacedByValue ? " (formula replaced by value)" : string.Empty));

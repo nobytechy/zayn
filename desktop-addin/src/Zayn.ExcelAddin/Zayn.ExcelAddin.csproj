@@ -24,7 +24,7 @@
     <AssemblyName>Zayn.ExcelAddin</AssemblyName>
 
     <!-- Our product version. Bump on every release (semantic versioning: MAJOR.MINOR.PATCH). -->
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Company>Zayn</Company>
     <Product>Zayn for Excel</Product>
   </PropertyGroup>
@@ -44,6 +44,7 @@
     <Reference Include="System.Windows.Forms" />  <!-- message boxes, the side panel -->
     <Reference Include="System.Drawing" />        <!-- colours, fonts, the logo bitmap -->
     <Reference Include="Microsoft.CSharp" />      <!-- `dynamic`, for Excel's COM objects -->
+    <Reference Include="Microsoft.VisualBasic" /> <!-- InputBox: a simple one-question dialog -->
   </ItemGroup>
 
   <ItemGroup>
