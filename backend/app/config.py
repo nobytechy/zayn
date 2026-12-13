@@ -3,6 +3,7 @@
 GEMINI_API_KEY   your key (set once with:  setx GEMINI_API_KEY "...")
 GEMINI_MODEL     optional, defaults below; any Gemini model your key can use
 GEMINI_THINKING  optional thinking level: low (default), medium, high; minimal on Flash-Lite
+GEMINI_FALLBACK_MODELS  comma-separated models to try when the main one is busy
 ZAYN_FAKE_BRAIN  "1" to answer with a fake planner (no key needed, for testing)
 """
 from __future__ import annotations
@@ -20,5 +21,8 @@ class Settings:
     # on 3.8). Flash-Lite models accept "minimal". Empty = the model's own default.
     gemini_thinking: str = field(default_factory=lambda: os.environ.get("GEMINI_THINKING", "low"))
     fake_brain: bool = field(default_factory=lambda: os.environ.get("ZAYN_FAKE_BRAIN", "") == "1")
-    timeout_s: float = 20.0          # per Gemini attempt; 2 attempts max. The add-in waits 60 s.
+    # Tried in order when the main model is busy (503), rate-limited (429) or too slow.
+    gemini_fallbacks: tuple[str, ...] = field(default_factory=lambda: tuple(
+        m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-3.6-flash").split(",") if m.strip()))
+    timeout_s: float = 15.0          # per attempt; at most 3 attempts. The add-in waits 60 s.
     max_request_bytes: int = 200_000

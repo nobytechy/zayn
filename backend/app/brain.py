@@ -94,25 +94,37 @@ class GeminiPlanner:
             "contents": [{"role": "user", "parts": [{"text": build_prompt(request)}]}],
             "generationConfig": generation,
         }
+
+        # Main model first; when it's busy, rate-limited or slow, fall back to the next one.
+        # A bad answer (malformed JSON, invented columns) is retried once on the same model.
+        models = [self._settings.gemini_model, *self._settings.gemini_fallbacks][:3]
         last_error: Exception | None = None
-        for attempt in (1, 2):   # one retry: models occasionally return malformed JSON
-            try:
-                response = await self._http.post(
-                    self.URL.format(model=self._settings.gemini_model),
-                    json=body,
-                    headers={"x-goog-api-key": self._settings.gemini_api_key},
-                    timeout=self._settings.timeout_s,
-                )
-                response.raise_for_status()
-                text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-                return validate(BrainAnswer.model_validate(json.loads(text)), request)
-            except httpx.HTTPStatusError as e:
-                # Show Google's status (e.g. 404 = model name not available for this key, 429 = rate limit)
-                last_error = e
-                log.warning("planner attempt %d: Gemini HTTP %d: %s", attempt, e.response.status_code, e.response.text[:300])
-            except (httpx.HTTPError, KeyError, IndexError, json.JSONDecodeError, ValidationError, ValueError) as e:
-                last_error = e
-                log.warning("planner attempt %d failed: %s: %s", attempt, type(e).__name__, str(e)[:200])
+        for model in models:
+            for attempt in (1, 2):
+                try:
+                    response = await self._http.post(
+                        self.URL.format(model=model), json=body,
+                        headers={"x-goog-api-key": self._settings.gemini_api_key},
+                        timeout=self._settings.timeout_s,
+                    )
+                    response.raise_for_status()
+                    text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    answer = validate(BrainAnswer.model_validate(json.loads(text)), request)
+                    if model != self._settings.gemini_model:
+                        log.info("answered by fallback model %s", model)
+                    return answer
+                except httpx.HTTPStatusError as e:
+                    last_error = e
+                    status = e.response.status_code
+                    log.warning("%s: Gemini HTTP %d: %s", model, status, e.response.text[:300])
+                    break   # busy (503), rate limit (429), unknown model (404)...: try the next model
+                except httpx.TimeoutException as e:
+                    last_error = e
+                    log.warning("%s: no answer within %.0f s", model, self._settings.timeout_s)
+                    break   # slow: the next model is likely faster
+                except (httpx.HTTPError, KeyError, IndexError, json.JSONDecodeError, ValidationError, ValueError) as e:
+                    last_error = e
+                    log.warning("%s attempt %d: bad answer: %s: %s", model, attempt, type(e).__name__, str(e)[:200])
         raise RuntimeError("planner failed") from last_error
 
 

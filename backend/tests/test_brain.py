@@ -71,7 +71,7 @@ async def test_gemini_retries_once_then_parses():
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        planner = GeminiPlanner(Settings(gemini_api_key="test-key", gemini_model="m", gemini_thinking="low"), client)
+        planner = GeminiPlanner(Settings(gemini_api_key="test-key", gemini_model="m", gemini_thinking="low", gemini_fallbacks=()), client)
         req = BrainRequest.model_validate({"question": "what about Avondale?", "sheet": SHEET})
         answer = await planner.plan(req)
     assert calls["n"] == 2 and answer.plan.filters[0].values == ["Avondale"]
@@ -80,3 +80,21 @@ async def test_gemini_retries_once_then_parses():
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.mark.anyio
+async def test_busy_model_falls_back_to_the_next_one():
+    seen = []
+    good = {"type": "reply", "text": "Profit needs a Cost column."}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path.split("/")[-1])
+        if "busy-model" in request.url.path:
+            return httpx.Response(503, json={"error": {"code": 503, "message": "high demand"}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(good)}]}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        settings = Settings(gemini_api_key="k", gemini_model="busy-model", gemini_fallbacks=("lite-model",))
+        answer = await GeminiPlanner(settings, client).plan(BrainRequest.model_validate({"question": "profit?", "sheet": SHEET}))
+    assert seen == ["busy-model:generateContent", "lite-model:generateContent"]
+    assert answer.type == "reply"
