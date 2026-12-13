@@ -62,7 +62,13 @@ internal static class NumberChecks
         {
             for (var c = 0; c < g.Columns; c++)
             {
-                var m = SumOfRange.Match(g.Formulas[r, c]);
+                var formula = g.Formulas[r, c];
+                if (formula.Length < 7 || formula[0] != '=' || formula.IndexOf(':') < 0)
+                {
+                    continue;   // cheap test first: most cells aren't SUM(range) formulas
+                }
+
+                var m = SumOfRange.Match(formula);
                 if (!m.Success || !m.Groups["c1"].Value.Equals(m.Groups["c2"].Value, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -300,8 +306,11 @@ internal static class NumberChecks
                         continue;
                     }
 
+                    // A decimal slip is only meaningful against a value that's normally FIXED (a price):
+                    // most rows of this item agree exactly. Quantities vary; 3 vs a middle of 30 is a small sale.
                     var ratio = v / usual;
-                    var slip = new[] { 10.0, 100.0, 0.1, 0.01 }.FirstOrDefault(k => Math.Abs(ratio / k - 1) < 0.02);
+                    var fixedValue = mode.Count() >= 0.6 * values.Count;
+                    var slip = !fixedValue ? 0 : new[] { 10.0, 100.0, 0.1, 0.01 }.FirstOrDefault(k => Math.Abs(ratio / k - 1) < 0.02);
                     if (slip != 0)
                     {
                         var corrected = Math.Round(v / slip, 10);
@@ -571,7 +580,7 @@ internal static class NumberChecks
     private static bool TotalRow(Grid g, int r) => SheetChecker.IsTotal(g, (r, Math.Min(g.Columns - 1, 3)));
 
     private static bool IsDataNumber(Grid g, int r, int c) =>
-        g.Values[r, c] is double && !SheetChecker.IsTotal(g, (r, c)) && !SumOfRange.IsMatch(g.Formulas[r, c]);
+        g.Values[r, c] is double && !SheetChecker.IsTotal(g, (r, c)) && !(g.Formulas[r, c].IndexOf(':') > 0 && SumOfRange.IsMatch(g.Formulas[r, c]));
 
     private static bool Close(double a, double b) => Math.Abs(a - b) <= 0.005 * Math.Max(1, Math.Abs(b));
 

@@ -26,7 +26,7 @@ Check your Excel: File → Account → About Excel.
 dotnet test Zayn.slnx
 ```
 
-Runs 110+ checks of Zayn's logic in a few seconds, without Excel: questions → exact totals,
+Runs 200+ checks of Zayn's logic in a few seconds, without Excel: questions → exact totals,
 dates, spelling, edits that must ask first, and attacks on the evidence journal (edited lines,
 deleted lines, a crash mid-write). Run before every commit; a failing test means something
 that used to work is broken. Add a test whenever you fix a bug, so it can't come back.
@@ -96,6 +96,7 @@ desktop-addin/
    │  ├─ FunctionGuide.cs      offline guide to ~90 Excel functions: plain words, example, versions, tips
    │  ├─ FormulaExplainer.cs   "explain D6": a formula in plain words + the traps it falls into
    │  ├─ Builder.cs            summary sheets, charts, lookup columns, calculated columns, total rows (live formulas)
+   │  ├─ Layout.cs             finds the real table on messy sheets: titles, blank rows, several tables, report-style columns
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)
    ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/

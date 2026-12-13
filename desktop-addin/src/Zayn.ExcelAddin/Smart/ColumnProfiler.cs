@@ -58,7 +58,11 @@ internal static class ColumnProfiler
         for (var c = 0; c < table.Grid.Columns; c++)
         {
             var cells = table.DataRows.Where(r => !table.Grid.IsEmpty(r, c)).ToList();
-            var distinct = cells.Select(r => table.Text(r, c)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+            // Numbers are counted as numbers; turning 50,000 of them into text just to count them is slow.
+            var distinct = table.IsNumeric(c)
+                ? cells.Select(r => table.Grid.Values[r, c]).Distinct().Count()
+                : cells.Select(r => table.Text(r, c)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             profiles.Add(new ColumnProfile(c, table.Names[c], Classify(table, c, cells, distinct), cells.Count, distinct));
         }
 
@@ -83,9 +87,14 @@ internal static class ColumnProfiler
             }
         }
 
-        // Content evidence, which can overrule or confirm the header.
-        var texts = cells.Select(r => table.Text(r, c)).ToList();
-        var phoneLike = texts.Count(t => PhoneTools.LooksLikePhone(t));
+        // Content evidence, which can overrule or confirm the header. A number can only be a phone
+        // number when it has 9+ digits (263772123456 typed as a number); only those are read as text.
+        var phoneLike = cells.Count(r => table.Grid.Values[r, c] switch
+        {
+            string s => PhoneTools.LooksLikePhone(s),
+            double d => d >= 1e8 && d < 1e15 && d % 1 == 0 && PhoneTools.LooksLikePhone(table.Text(r, c)),
+            _ => false,
+        });
         if (phoneLike >= 0.7 * cells.Count && (hint == null || hint == ColumnKind.Phone || hint == ColumnKind.Id))
         {
             return ColumnKind.Phone;
@@ -96,7 +105,7 @@ internal static class ColumnProfiler
             return ColumnKind.Phone;   // a messy phone column: the header is clear, contents need fixing
         }
 
-        if (texts.Count(t => Email.IsMatch(t)) >= 0.7 * cells.Count)
+        if (cells.Count(r => table.Grid.Values[r, c] is string s && s.IndexOf('@') > 0 && Email.IsMatch(s)) >= 0.7 * cells.Count)
         {
             return ColumnKind.Email;
         }
@@ -123,7 +132,7 @@ internal static class ColumnProfiler
             return ColumnKind.Category;
         }
 
-        return hint == ColumnKind.Id ? ColumnKind.Id : LooksLikeNames(texts) ? ColumnKind.Name : ColumnKind.Text;
+        return hint == ColumnKind.Id ? ColumnKind.Id : LooksLikeNames(cells.Select(r => table.Text(r, c)).ToList()) ? ColumnKind.Name : ColumnKind.Text;
     }
 
     private static bool LooksLikeNames(List<string> texts)

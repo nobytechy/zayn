@@ -50,6 +50,7 @@ internal static class SheetEditor
     private static string? _undoBook;
     private static string? _undoSheet;
     private static bool _undoDeletesSheet;
+    private static List<string>? _undoMerges;
 
     /// <summary>A change waiting for the user's "yes". Only one at a time.</summary>
     public static PendingChange? Pending { get; set; }
@@ -85,6 +86,7 @@ internal static class SheetEditor
         }
 
         var restores = new List<Restore>();
+        var unmerged = new List<string>();
         IsWriting = true;
         app.ScreenUpdating = false;   // much faster for many cells; always switched back on below
         try
@@ -92,6 +94,16 @@ internal static class SheetEditor
             foreach (var edit in change.Edits)
             {
                 var cell = com.Track(cells.Item(edit.Row, edit.Column));
+
+                // Part of a merged area (a report's "Msasa" over three rows)? Excel refuses to change
+                // one piece of it, so unmerge first; undo merges it back.
+                if (cell.MergeCells is bool merged && merged)
+                {
+                    var area = com.Track(cell.MergeArea);
+                    unmerged.Add(((string)area.Address).Replace("$", string.Empty));
+                    area.UnMerge();
+                }
+
                 var font = com.Track(cell.Font);
                 restores.Add(new Restore(edit.Row, edit.Column,
                     Convert.ToString((object)cell.Formula, CultureInfo.InvariantCulture) ?? string.Empty,
@@ -153,6 +165,7 @@ internal static class SheetEditor
         _undoBook = wb.FullName;
         _undoSheet = target;
         _undoDeletesSheet = change.NewSheet != null;
+        _undoMerges = unmerged;
         Log.Info($"Zayn edit applied: {restores.Count} cell(s){(change.NewSheet != null ? " on a new sheet" : string.Empty)}");   // counts only, never values
         return change.NewSheet != null
             ? $"Done: made the sheet \"{target}\"{(change.Chart != null ? " with a chart" : string.Empty)}. Its formulas stay live. Say \"undo\" to remove it."
@@ -220,6 +233,27 @@ internal static class SheetEditor
         app.ScreenUpdating = false;
         try
         {
+            if (_undoMerges is { Count: > 0 } merges)
+            {
+                // Put merged areas back as they were (cells first, then merge; no "keep only the
+                // top-left value?" box, the other cells are empty again).
+                var sheet = com.Track(com.Track(wb.Worksheets).Item(_undoSheet));
+                app.DisplayAlerts = false;
+                foreach (var restore in _undo)
+                {
+                    var cell = com.Track(cells.Item(restore.Row, restore.Column));
+                    cell.NumberFormat = restore.NumberFormat;
+                    cell.Formula = restore.Formula;
+                }
+
+                foreach (var address in merges)
+                {
+                    com.Track(sheet.Range(address)).Merge();
+                }
+
+                app.DisplayAlerts = true;
+            }
+
             foreach (var restore in _undo)
             {
                 var cell = com.Track(cells.Item(restore.Row, restore.Column));

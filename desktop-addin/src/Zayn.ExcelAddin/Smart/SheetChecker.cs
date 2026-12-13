@@ -127,7 +127,8 @@ internal static class SheetChecker
             var firstFilled = filled.Min(p => p.R);
             var lastFilled = filled.Max(p => p.R);
             var span = lastFilled - firstFilled + 1;
-            var gaps = cells.Where(p => p.R > firstFilled && p.R < lastFilled && g.IsEmpty(p.R, p.C)).ToList();
+            var gaps = cells.Where(p => p.R > firstFilled && p.R < lastFilled && g.IsEmpty(p.R, p.C) &&
+                                        Enumerable.Range(0, g.Columns).Any(x => !g.IsEmpty(p.R, x))).ToList();   // a fully blank row is a separator
             if (filled.Count >= 5 && gaps.Count > 0 && filled.Count >= 0.85 * span)
             {
                 issues.Add(Issue(1, $"Missing values in \"{name}\"",
@@ -140,6 +141,16 @@ internal static class SheetChecker
         for (var c = 0; c < g.Columns; c++)
         {
             issues.AddRange(SpellingIssues(g, c, dataStart));
+        }
+
+        // Report-style columns (a name once, blanks below): offer to write the names in.
+        if (g.FilledDown.Count > 0)
+        {
+            var fixes = g.FilledDown.Select(f => new CellFix(Excel.CellText.Address(f.Row, f.Column),
+                g.ColumnName(f.Column - g.FirstColumn, dataStart), "(blank)", f.Value, new CellEdit(f.Row, f.Column, f.Value))).ToList();
+            issues.Add(new SheetIssue(1, $"Names written once per group ({fixes.Count} blank cells)",
+                "Fine for reading, but filters, sorting and pivot tables need the name on every row.",
+                fixes.Take(MaxCellsListed).Select(f => f.Address).ToList(), fixes.Count, fixes, NeedsDecision: true, Action: "fill down"));
         }
 
         // Rules 8+: numbers that don't add up, slips, impossible values (they need column meanings).
@@ -272,8 +283,9 @@ internal static class SheetChecker
     /// </summary>
     internal static bool IsTotal(Grid g, (int R, int C) p)
     {
-        var formula = g.Formulas[p.R, p.C].ToUpperInvariant();
-        if (formula.Contains(":") && Regex.IsMatch(formula, @"\b(SUM|SUBTOTAL|AVERAGE|COUNT|COUNTA|MAX|MIN|AGGREGATE|SUMIF|SUMIFS|SUMPRODUCT)\("))
+        var formula = g.Formulas[p.R, p.C];
+        if (formula.Length > 0 && formula[0] == '=' && formula.IndexOf(':') > 0 &&
+            Regex.IsMatch(formula.ToUpperInvariant(), @"\b(SUM|SUBTOTAL|AVERAGE|COUNT|COUNTA|MAX|MIN|AGGREGATE|SUMIF|SUMIFS|SUMPRODUCT)\("))
         {
             return true;
         }
@@ -282,7 +294,7 @@ internal static class SheetChecker
         // (Not just "contains": a note like "Total typed over the formula" isn't a total row.)
         for (var c = 0; c < p.C; c++)
         {
-            if (g.Values[p.R, c] is string s && Regex.IsMatch(s, @"^\s*(grand\s+|sub\s*-?\s*)?totals?\b", RegexOptions.IgnoreCase))
+            if (g.Values[p.R, c] is string s && Table.MayBeTotalLabel(s) && Regex.IsMatch(s, @"^\s*(grand\s+|sub\s*-?\s*)?totals?\b", RegexOptions.IgnoreCase))
             {
                 return true;
             }
@@ -315,10 +327,12 @@ internal static class SheetChecker
 
     private static string Number(double value) => value.ToString("0.##########", CultureInfo.InvariantCulture);
 
+    /// <summary>A name-like value: mostly letters, short (a branch, product or person, not a sentence or a note).</summary>
     private static bool MostlyLetters(string text)
     {
         var letters = text.Count(char.IsLetter);
-        return letters >= 3 && letters >= 0.5 * text.Count(ch => !char.IsWhiteSpace(ch));
+        var words = text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
+        return letters >= 3 && letters >= 0.5 * text.Count(ch => !char.IsWhiteSpace(ch)) && text.Trim().Length <= 40 && words <= 5;
     }
 
     private static bool LooksNumeric(string text)
@@ -385,6 +399,29 @@ internal sealed class Grid
 
     private static object? At(object? source, int r, int c) =>
         source is object[,] a ? a[a.GetLowerBound(0) + r, a.GetLowerBound(1) + c] : source;
+
+    /// <summary>
+    /// Cells left blank in a report-style column ("Msasa" once, then blanks for its rows) that Zayn
+    /// reads as the name above them. Absolute Excel positions and the value read; offered as a fix.
+    /// </summary>
+    public List<(int Row, int Column, string Value)> FilledDown { get; } = new();
+
+    /// <summary>A copy of part of this grid (rows/columns are 0-based here); positions stay true to the sheet.</summary>
+    public Grid Crop(int top, int left, int rows, int columns)
+    {
+        var part = new Grid(rows, columns, FirstRow + top, FirstColumn + left);
+        for (var r = 0; r < rows; r++)
+        {
+            for (var c = 0; c < columns; c++)
+            {
+                part.Values[r, c] = Values[top + r, left + c];
+                part.Formulas[r, c] = Formulas[top + r, left + c];
+                part.R1C1[r, c] = R1C1[top + r, left + c];
+            }
+        }
+
+        return part;
+    }
 
     public bool IsFormula(int r, int c) => Formulas[r, c].StartsWith("=", StringComparison.Ordinal);
 

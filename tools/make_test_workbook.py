@@ -92,6 +92,9 @@ def start_here(wb):
         ("Sales", 'Ask: "add a profit column = sales minus cost" (after the Cost column)', "Profit = Sales - Cost in every row, as formulas"),
         ("Sales", 'Ask: "add VAT 15% of sales"', "=ROUND(F2*15%,2) in a new column, with the rate-cell tip"),
         ("Salaries", 'Ask: "add a total row"', "Says there's already a total row"),
+        ("Messy report", 'Click A6, ask: "total sales for msasa"', "255 (Beer + Wine + Whisky), with a note: table starts at row 4, a blank row was read through, Branch written once per group"),
+        ("Messy report", 'Ask: "fill down", reply yes, then undo', "Writes Msasa/CBD/Avondale into the blank Branch cells (merged A5:A7 is unmerged; undo merges it back)"),
+        ("Messy report", 'Click G6, ask: "what is this sheet?"', "Describes the Manager/Branch table, not the sales table"),
         ("Number slips", 'Ask: "check my sheet"', "Total E14 leaves out 3 rows; Sales = Qty × Price wrong in E10; decimal slip D5; different price D8; missing price D11; extra space A7"),
         ("Number slips", 'Ask: "fix my sheet", reply yes, then undo', "Fixes the total, E10, D5, D11, A7. D8 (2.0) is left: say \"use the usual prices\" if it wasn't a discount"),
         ("Mistakes", 'Ask: "correct this sheet"', "Lists B4 (text → 12), D5 (typed 99 → =B5*C5), D6 (=B6*C5 → =B6*C6), D10; C8 and row 7 under 'These need you'. Reply yes, check, then undo"),
@@ -234,6 +237,33 @@ def price_list(wb):
         ws.append([product, price, cost])
 
 
+def messy_report(wb):
+    """A real-world report: a title, branch written once per group, a blank row, and a second table beside it."""
+    ws = wb.create_sheet("Messy report")
+    ws["A1"] = "Hollies - branch sales report"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = "Week ending 12 Dec 2026"
+    for col, name in enumerate(["Branch", "Product", "Qty", "Sales"], start=1):
+        ws.cell(row=4, column=col, value=name).font = Font(bold=True)
+    rows = [("Msasa", "Beer", 40, 100), (None, "Wine", 10, 80), (None, "Whisky", 3, 75),
+            ("CBD", "Beer", 20, 50), (None, "Soda", 30, 30), None,
+            ("Avondale", "Beer", 12, 30), (None, "Wine", 5, 40)]
+    r = 5
+    for row in rows:
+        if row:
+            for col, value in enumerate(row, start=1):
+                ws.cell(row=r, column=col, value=value)
+        r += 1
+    ws.merge_cells("A5:A7")   # Msasa as merged cells, like many printed reports
+    for col, name in enumerate(["Manager", "Branch"], start=7):
+        ws.cell(row=4, column=col, value=name).font = Font(bold=True)
+    for i, (manager, branch) in enumerate([("Rudo", "Msasa"), ("Tendai", "CBD"), ("Chipo", "Avondale")], start=5):
+        ws.cell(row=i, column=7, value=manager)
+        ws.cell(row=i, column=8, value=branch)
+    for c, w in zip("ABCDEFGH", [12, 10, 6, 8, 3, 3, 10, 10]):
+        ws.column_dimensions[c].width = w
+
+
 def number_slips(wb):
     """One planted example of each 'numbers that don't add up' check (all TYPED, like many real sheets)."""
     ws = wb.create_sheet("Number slips")
@@ -272,6 +302,7 @@ def main():
     number_slips(wb)
     stock(wb)
     price_list(wb)
+    messy_report(wb)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"Wrote {OUT}")

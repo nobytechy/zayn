@@ -155,6 +155,15 @@ public sealed class QueryEngineTests : IDisposable
     }
 
     [Fact]
+    public void SalesPerBranchWithoutSayingTotal()
+    {
+        var answer = Ask("sales per branch");
+
+        Assert.Contains("by Branch", answer);
+        Assert.Contains("Msasa: 109", answer);
+    }
+
+    [Fact]
     public void TopBranch()
     {
         var answer = Ask("top 1 branch by sales");

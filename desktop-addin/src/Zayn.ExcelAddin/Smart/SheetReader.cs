@@ -6,7 +6,8 @@ using Zayn.ExcelAddin.Excel;
 namespace Zayn.ExcelAddin.Smart;
 
 /// <summary>The active sheet as plain data, or a friendly reason why it couldn't be read.</summary>
-internal sealed record SheetData(string Sheet, Grid? Grid, string? Note);
+/// <param name="Info">How the table was found on a messy sheet ("the rows above look like a title"), or null.</param>
+internal sealed record SheetData(string Sheet, Grid? Grid, string? Note, string? Info = null);
 
 /// <summary>
 /// Reads the active sheet's used area into a <see cref="Grid"/> in three bulk COM calls
@@ -14,7 +15,11 @@ internal sealed record SheetData(string Sheet, Grid? Grid, string? Note);
 /// </summary>
 internal static class SheetReader
 {
-    public const int MaxCells = 100_000;
+    /// <summary>64-bit Excel has far more memory to spare than 32-bit (2 GB for everything).</summary>
+    public static readonly int MaxCells = Environment.Is64BitProcess ? 500_000 : 200_000;
+
+    /// <summary>R1C1 formulas (for "formula different from the rest") are only read up to this size.</summary>
+    private const int MaxCellsForR1C1 = 150_000;
 
     /// <summary>Main thread only.</summary>
     public static SheetData ReadActiveSheet()
@@ -27,7 +32,19 @@ internal static class SheetReader
             return new SheetData(string.Empty, null, "Open a workbook first, then ask me again.");
         }
 
-        return Read(com, (object)sheet);
+        int? row = null, column = null;
+        try
+        {
+            var cell = com.Track(app.ActiveCell);
+            row = (int)cell.Row;
+            column = (int)cell.Column;
+        }
+        catch (Exception)
+        {
+            // No active cell (a chart sheet, or Excel in edit mode): use the biggest table.
+        }
+
+        return Read(com, (object)sheet, row, column);
     }
 
     /// <summary>Another sheet of the active workbook, by name ("Cash"). Main thread only.</summary>
@@ -92,7 +109,7 @@ internal static class SheetReader
         }
     }
 
-    private static SheetData Read(ComScope com, object sheetObject)
+    private static SheetData Read(ComScope com, object sheetObject, int? activeRow = null, int? activeColumn = null)
     {
         dynamic sheet = sheetObject;
         string sheetName = sheet.Name;
@@ -114,6 +131,16 @@ internal static class SheetReader
         int firstRow = range.Row;
         int firstColumn = range.Column;
 
+        // UsedRange includes cells that were only FORMATTED (a whole column made bold reaches row
+        // 1,048,576). The last cell with real content is found with Find("*") from the end.
+        var (lastRow, lastColumn) = LastContent(com, sheetObject);
+        if (lastRow > 0 && lastColumn > 0)
+        {
+            rows = Math.Max(1, Math.Min(rows, lastRow - firstRow + 1));
+            columns = Math.Max(1, Math.Min(columns, lastColumn - firstColumn + 1));
+            range = com.Track(com.Track(sheet.Cells).Item(firstRow, firstColumn).Resize(rows, columns));
+        }
+
         if ((long)rows * columns > MaxCells)
         {
             return new SheetData(sheetName, null,
@@ -121,7 +148,26 @@ internal static class SheetReader
         }
 
         var grid = new Grid(rows, columns, firstRow, firstColumn);
-        grid.Fill((object?)range.Value2, (object?)range.Formula, (object?)range.FormulaR1C1);
-        return new SheetData(sheetName, grid, null);
+        object? formulas = range.Formula;
+        grid.Fill((object?)range.Value2, formulas, (long)rows * columns <= MaxCellsForR1C1 ? (object?)range.FormulaR1C1 : formulas);
+        var tidy = Layout.Tidy(grid, activeRow, activeColumn);
+        return new SheetData(sheetName, tidy.Grid, null, tidy.Note);
+    }
+
+    private static (int Row, int Column) LastContent(ComScope com, object sheetObject)
+    {
+        const int xlFormulas = -4123, xlPart = 2, xlByRows = 1, xlByColumns = 2, xlPrevious = 2;
+        try
+        {
+            dynamic sheet = sheetObject;
+            var cells = com.Track(sheet.Cells);
+            object? byRow = com.Track(cells.Find("*", System.Reflection.Missing.Value, xlFormulas, xlPart, xlByRows, xlPrevious));
+            object? byColumn = com.Track(cells.Find("*", System.Reflection.Missing.Value, xlFormulas, xlPart, xlByColumns, xlPrevious));
+            return byRow == null || byColumn == null ? (0, 0) : ((int)((dynamic)byRow).Row, (int)((dynamic)byColumn).Column);
+        }
+        catch (Exception)
+        {
+            return (0, 0);
+        }
     }
 }

@@ -104,9 +104,12 @@ internal static class SheetFixer
         var issues = SheetChecker.Analyze(g).Where(i => i.Action == action && i.Fixes != null).ToList();
         if (issues.Count == 0)
         {
-            return (null, action == "clear duplicate rows"
-                ? "✅ There are no duplicate rows on this sheet."
-                : "✅ Every item already has its usual price.");
+            return (null, action switch
+            {
+                "clear duplicate rows" => "✅ There are no duplicate rows on this sheet.",
+                "fill down" => "✅ There are no blank group names to fill in on this sheet.",
+                _ => "✅ Every item already has its usual price.",
+            });
         }
 
         var fixes = Unique(issues.SelectMany(i => i.Fixes!));
@@ -121,6 +124,17 @@ internal static class SheetFixer
             }
 
             text.AppendLine("> Only if each was really entered twice. Two identical sales are possible.");
+        }
+        else if (action == "fill down")
+        {
+            text.AppendLine($"# I'll fill in {Things(fixes.Count, "blank cell")} with the name above them");
+            foreach (var f in fixes.Take(MaxLinesShown))
+            {
+                text.AppendLine($"  {f.Column} {f.Address}: {f.After}");
+            }
+
+            text.AppendLine("> Then every row carries its own name, so filters, sorting and pivot tables work. Tip: in Excel, select the column, " +
+                            "F5 → Special → Blanks, type = and the arrow up, then Ctrl+Enter does the same.");
         }
         else
         {
@@ -159,6 +173,11 @@ internal static class SheetFixer
         if (issue.Title.StartsWith("Missing values", System.StringComparison.Ordinal))
         {
             return $"{where}: only you know the right value. Type it in, or say \"change {issue.Cells[0]} to …\".";
+        }
+
+        if (issue.Action == "fill down")
+        {
+            return $"{where}: say \"fill down\" to write the names in.";
         }
 
         if (issue.Action == "clear duplicate rows")

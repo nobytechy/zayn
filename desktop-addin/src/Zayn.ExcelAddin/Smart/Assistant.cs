@@ -36,6 +36,10 @@ internal static class Assistant
     private static QueryPlan? _lastPlan;
     private static string? _lastSheet;
 
+    // "How I read this messy sheet" is said once per sheet layout, not on every answer.
+    private static readonly HashSet<string> Noted = new(StringComparer.Ordinal);
+    private static string? _info;
+
     public const string Greeting =
         "Hi, I'm Zayn. I work on the sheet you have open.\n\n" +
         "Try: \"what is this sheet?\", \"check my sheet\", \"breakdown for Msasa sales\", " +
@@ -49,7 +53,13 @@ internal static class Assistant
     public static AssistantResult Reply(string message)
     {
         Remember("user", message);
+        _info = null;
         var result = ReplyCore(message);
+        if (result.Text != null && _info != null)
+        {
+            result = result with { Text = result.Text + "\n\n> " + _info };
+        }
+
         if (result.Text != null)
         {
             Remember("zayn", result.Text);
@@ -126,6 +136,18 @@ internal static class Assistant
         }
 
         var table = new Table(data.Grid);
+        if (data.Info != null && Noted.Add(data.Sheet + "|" + data.Info))
+        {
+            _info = data.Info;
+        }
+
+        // "Fill down": write the report-style group names into the blank cells (after yes).
+        if (words.Contains("fill") && words.Overlaps(new[] { "down", "blanks", "blank", "gaps" }))
+        {
+            var (change, preview) = SheetFixer.PrepareAction(data.Sheet, data.Grid, "fill down");
+            SheetEditor.Pending = change;
+            return Say(preview);
+        }
 
         var profiles = ColumnProfiler.Profile(table);
 

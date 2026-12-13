@@ -84,24 +84,36 @@ internal sealed class Table
     /// double every total, and its label "Total" would be mistaken for a name.
     /// </summary>
     public IReadOnlyList<int> DataRows => _dataRows ??=
-        Enumerable.Range(DataStart, Math.Max(0, Grid.Rows - DataStart)).Where(r => !IsTotalRow(r)).ToList();
+        Enumerable.Range(DataStart, Math.Max(0, Grid.Rows - DataStart)).Where(r => !IsTotalRow(r) && !IsBlankRow(r)).ToList();
+
+    /// <summary>A completely empty row inside the data (a separator), not a row of missing values.</summary>
+    public bool IsBlankRow(int r) => Enumerable.Range(0, Grid.Columns).All(c => Grid.IsEmpty(r, c));
 
     public bool IsTotalRow(int r)
     {
         for (var c = 0; c < Grid.Columns; c++)
         {
-            if (c < 4 && Grid.Values[r, c] is string s && TotalLabel.IsMatch(s))
+            // Cheap first looks before any pattern matching: this runs for every row of big sheets.
+            if (c < 4 && Grid.Values[r, c] is string s && MayBeTotalLabel(s) && TotalLabel.IsMatch(s))
             {
                 return true;
             }
 
-            if (SumFormula.IsMatch(Grid.Formulas[r, c]))
+            var f = Grid.Formulas[r, c];
+            if (f.Length > 6 && f[0] == '=' && f.IndexOf("SU", StringComparison.OrdinalIgnoreCase) > 0 && SumFormula.IsMatch(f))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>Labels that can be "Total…", "Grand total", "Sub-total", "Week/Month/Day total".</summary>
+    internal static bool MayBeTotalLabel(string s)
+    {
+        var t = s.TrimStart();
+        return t.Length >= 5 && "tTgGsSwWmMdD".IndexOf(t[0]) >= 0;
     }
 
     private static readonly Regex TotalLabel = new(@"^\s*(grand\s+|sub\s*-?\s*|week\s+|month\s+|day\s+)?totals?\b", RegexOptions.IgnoreCase);
@@ -111,11 +123,19 @@ internal sealed class Table
 
     public string Text(int r, int c) => Grid.Text(r, c).Trim();
 
-    /// <summary>A column is numeric when most of its filled cells hold real numbers.</summary>
+    private readonly Dictionary<int, bool> _numeric = new();
+
+    /// <summary>A column is numeric when most of its filled cells hold real numbers. (Worked out once per column.)</summary>
     public bool IsNumeric(int c)
     {
-        var filled = DataRows.Where(r => !Grid.IsEmpty(r, c)).ToList();
-        return filled.Count > 0 && filled.Count(r => Number(r, c).HasValue) >= 0.6 * filled.Count;
+        if (!_numeric.TryGetValue(c, out var numeric))
+        {
+            var filled = DataRows.Where(r => !Grid.IsEmpty(r, c)).ToList();
+            numeric = filled.Count > 0 && filled.Count(r => Number(r, c).HasValue) >= 0.6 * filled.Count;
+            _numeric[c] = numeric;
+        }
+
+        return numeric;
     }
 
     /// <summary>
@@ -347,7 +367,7 @@ internal static class QueryEngine
             var namesSomething = filters.Count > 0 || measures.Count > 0 || groupBy != null || dates != null || period != null;
             var narrowed = filters.Count > 0 || dates != null || period != null;
             if (top != null || (breakdown && namesSomething) || (narrowed && measures.Count > 0) ||
-                (dates != null && filters.Count > 0))
+                (dates != null && filters.Count > 0) || (groupBy != null && measures.Count > 0))   // "sales per branch"
             {
                 aggregate = Aggregate.Sum;
             }
@@ -814,6 +834,14 @@ internal static class QueryEngine
     /// </summary>
     private static string? Formula(QueryPlan plan, Table table, int measure, (int Column, string Value)? group)
     {
+        // A column Zayn reads "filled down" (report style) is blank in Excel: SUMIFS would miss
+        // those rows and give a different number. Don't teach a formula that disagrees.
+        var filledColumns = new HashSet<int>(table.Grid.FilledDown.Select(f => f.Column - table.Grid.FirstColumn));
+        if (plan.Filters.Any(f => filledColumns.Contains(f.Column)) || (group is { } gr && filledColumns.Contains(gr.Column)))
+        {
+            return $"(Excel can't do this one yet: {table.Names[filledColumns.First()]} is blank on some rows. Say \"fill down\" first, then SUMIFS works.)";
+        }
+
         var conditions = new List<(int Column, string Value)>();
         foreach (var filter in plan.Filters)
         {
