@@ -17,5 +17,5 @@ public static class AppInfo
     /// (e.g. "2637XXXXXXXX"). Empty = not configured yet; the button says so.
     /// TODO: move to the client settings file once the installer exists.
     /// </summary>
-    public const string SupportWhatsApp = "";
+    public const string SupportWhatsApp = "263774603865";
 }
