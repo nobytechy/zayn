@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Zayn.ExcelAddin.Excel;
+
+namespace Zayn.ExcelAddin.Smart;
+
+/// <summary>
+/// Understands "change A3 to 300", "put 300 in A3" and "change 50 to 3.5".
+/// </summary>
+/// <remarks>
+/// Safety, in order of risk:
+/// - One named cell holding a typed value: changed straight away (undo available).
+/// - A cell holding a FORMULA: always asks first. Typing over a formula is the classic way to
+///   fake a total, and Zayn reports it in the owner's activity report too.
+/// - Find-and-change by value: one match is changed straight away; several matches are listed
+///   and wait for "yes".
+/// </remarks>
+internal static class EditCommands
+{
+    private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+
+    private static readonly Regex SetCell = new(
+        @"^\s*(?:please\s+)?(?:change|set|make|update)\s+(?:cell\s+)?(?<col>[a-z]{1,3})(?<row>\d{1,7})\s*(?:to|=|as|into)?\s+(?<value>.+?)\s*[.!]?\s*$", Options);
+
+    private static readonly Regex PutIn = new(
+        @"^\s*(?:please\s+)?(?:put|write|enter|type)\s+(?<value>.+?)\s+(?:in|into)\s+(?:cell\s+)?(?<col>[a-z]{1,3})(?<row>\d{1,7})\s*[.!]?\s*$", Options);
+
+    private static readonly Regex ReplaceValue = new(
+        @"^\s*(?:please\s+)?(?:change|replace)\s+(?:all\s+)?(?:from\s+)?(?:the\s+)?(?<old>.+?)\s+(?:to|with|into)\s+(?<value>.+?)\s*[.!]?\s*$", Options);
+
+    /// <returns>A reply when the message was an edit command; null when it wasn't one.</returns>
+    public static string? TryHandle(string message, SheetData data, Table table)
+    {
+        var match = SetCell.Match(message);
+        if (!match.Success)
+        {
+            match = PutIn.Match(message);
+        }
+
+        if (match.Success)
+        {
+            var column = CellText.ColumnNumber(match.Groups["col"].Value);
+            var row = int.Parse(match.Groups["row"].Value, CultureInfo.InvariantCulture);
+            if (column > 0 && row is >= 1 and <= 1_048_576)
+            {
+                return ChangeCell(data, table, row, column, ParseValue(match.Groups["value"].Value));
+            }
+        }
+
+        match = ReplaceValue.Match(message);
+        if (match.Success)
+        {
+            return ChangeByValue(data, table, ParseValue(match.Groups["old"].Value), ParseValue(match.Groups["value"].Value));
+        }
+
+        return null;
+    }
+
+    private static string ChangeCell(SheetData data, Table table, int row, int column, object value)
+    {
+        var address = CellText.Address(row, column);
+        var g = table.Grid;
+        var r = row - g.FirstRow;
+        var c = column - g.FirstColumn;
+        var inside = r >= 0 && r < g.Rows && c >= 0 && c < g.Columns;
+        var before = inside ? Shown(g, r, c) : "(empty)";
+        var change = new PendingChange(data.Sheet, $"{address} → {Display(value)}", new[] { new CellEdit(row, column, value) });
+
+        if (inside && g.IsFormula(r, c))
+        {
+            SheetEditor.Pending = change;
+            return $"⚠ {address} has a formula: {g.Formulas[r, c]}\n" +
+                   $"Typing {Display(value)} over it will stop it calculating, and this will show in the activity report.\n\n" +
+                   "Reply \"yes\" to replace it anyway, or \"no\" to keep the formula.";
+        }
+
+        var result = SheetEditor.Apply(change);
+        return result.StartsWith("Done", StringComparison.Ordinal)
+            ? $"Changed {address} from {before} to {Display(value)}. Say \"undo\" to put it back."
+            : result;
+    }
+
+    private static string ChangeByValue(SheetData data, Table table, object oldValue, object newValue)
+    {
+        var g = table.Grid;
+        var matches = new List<(int R, int C)>();
+        for (var r = 0; r < g.Rows; r++)
+        {
+            for (var c = 0; c < g.Columns; c++)
+            {
+                if (!g.IsFormula(r, c) && SameValue(g.Values[r, c], oldValue))
+                {
+                    matches.Add((r, c));
+                }
+            }
+        }
+
+        if (matches.Count == 0)
+        {
+            return $"I couldn't find {Display(oldValue)} typed in any cell on \"{data.Sheet}\". " +
+                   "(Results of formulas aren't changed this way. Name the cell instead, e.g. \"change B5 to 3.5\".)";
+        }
+
+        var edits = matches.Select(m => new CellEdit(g.FirstRow + m.R, g.FirstColumn + m.C, newValue)).ToList();
+        var change = new PendingChange(data.Sheet, $"{Display(oldValue)} → {Display(newValue)} in {edits.Count} cell(s)", edits);
+        var where = string.Join(", ", matches.Take(10).Select(m => g.Address(m.R, m.C))) + (matches.Count > 10 ? " …" : string.Empty);
+
+        if (matches.Count == 1)
+        {
+            var result = SheetEditor.Apply(change);
+            return result.StartsWith("Done", StringComparison.Ordinal)
+                ? $"Changed {where} from {Display(oldValue)} to {Display(newValue)}. Say \"undo\" to put it back."
+                : result;
+        }
+
+        SheetEditor.Pending = change;
+        return $"I found {Display(oldValue)} in {matches.Count} cells: {where}\n\n" +
+               $"Change all {matches.Count} to {Display(newValue)}? Reply \"yes\" or \"no\".";
+    }
+
+    /// <summary>"3.5" → 3.5, "1,200" → 1200, "'007'" → text "007", "Avondale" → text.</summary>
+    private static object ParseValue(string raw)
+    {
+        var text = raw.Trim().Trim('"', '\'', '“', '”');
+        if (text.Length > 1 && text[0] == '0' && char.IsDigit(text[1]))
+        {
+            return text;   // leading zero (codes, phone numbers): keep as text so the 0 survives
+        }
+
+        var number = Regex.IsMatch(text, @"^-?\d{1,3}(,\d{3})+(\.\d+)?$") ? text.Replace(",", string.Empty) : text;
+        return double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : text;
+    }
+
+    private static bool SameValue(object? cell, object wanted) => wanted switch
+    {
+        double d => cell is double x && Math.Abs(x - d) < 1e-9,
+        string s => cell is string t && string.Equals(t.Trim(), s, StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
+
+    private static string Shown(Grid g, int r, int c) =>
+        g.IsEmpty(r, c) ? "(empty)" : g.IsFormula(r, c) ? g.Formulas[r, c] : Display(g.Values[r, c]);
+
+    private static string Display(object? value) => value switch
+    {
+        null => "(empty)",
+        double d => d.ToString("G", CultureInfo.CurrentCulture),
+        _ => Convert.ToString(value, CultureInfo.CurrentCulture) ?? string.Empty,
+    };
+}

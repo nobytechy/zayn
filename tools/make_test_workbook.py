@@ -55,6 +55,14 @@ def start_here(wb):
         ("Salaries", "Save, close (Ctrl+W), reopen. Change John's Gross, type over Rudo's Net Pay, change Tendai's Deductions and back. Save, Ctrl+W.",
          "Developer report: Alert with all three changes, names and %"),
         ("(new)", "Ctrl+N, type a few numbers, Ctrl+W → Don't Save", "Report: Nothing to report (new entries only)"),
+        ("Phones", 'Ask: "what is this sheet?"', "A phone / contact list, with column meanings and suggestions"),
+        ("Phones", 'Ask: "check phone numbers"', "Too short (row 7), letter (row 8), UK number (row 12), repeated 263772123456 (rows 2, 10)"),
+        ("Phones", 'Ask: "format numbers to 263"', "Preview with examples; reply yes -> numbers become 263... text, wrong ones left alone"),
+        ("Phones", 'Ask: "undo"', "Numbers back exactly as before (including C4 as a number)"),
+        ("Sales", 'Ask: "change F5 to 300"', "Warns F5 has a formula and asks first; reply no"),
+        ("Sales", 'Ask: "change 25 to 30"', "Lists every Whisky price of 25 and asks to change all; reply yes, then undo"),
+        ("Mistakes", 'Ask: "change B4 to 12"', "Changed straight away (Water qty becomes a real number); undo puts it back"),
+        ("Salaries", "Ask Zayn to change a Gross value, then Ctrl+W", "Activity report marks it '(done through the Zayn chat)'"),
         ("Cash", "Select B2:B8 → Help → Protect selected cells… → \"Cash\". Then change B4.", "Change recorded instantly for the protected range"),
     ]
     ws.append([])
@@ -117,6 +125,28 @@ def mistakes(wb):
         ws.cell(row=r, column=5).font = NOTE_FONT
 
 
+def phones(wb):
+    ws = wb.create_sheet("Phones")
+    header(ws, ["Name", "Phone", "Branch", "Notes (planted problem)"], [18, 20, 12, 44])
+    rows = [
+        ["Tafadzwa Moyo", "0772 123 456", "CBD", "local format -> convert"],
+        ["Rumbi Chari", "+263 77 212 3456", "Msasa", "international with spaces -> convert"],
+        ["Kuda Mlambo", 772987654, "Avondale", "stored as a NUMBER: Excel dropped the 0"],
+        ["Nyasha Gumbo", "2630773555111", "CBD", "0 kept after 263 -> convert"],
+        ["Tino Marufu", "00263719888777", "Borrowdale", "00 prefix -> convert"],
+        ["Farai Chuma", "0712 345", "Msasa", "TOO SHORT"],
+        ["Precious Dube", "07721234S6", "CBD", "contains a LETTER"],
+        ["Blessing Ncube", "263782444333", "Avondale", "already correct"],
+        ["Tafadzwa Moyo", "0772-123-456", "CBD", "REPEATED (same as row 2)"],
+        ["Ruvimbo Sithole", "0733 222 111", "Msasa", "local format -> convert"],
+        ["James Banda", "+44 7700 900123", "CBD", "UK number: not Zimbabwe"],
+    ]
+    for r in rows:
+        ws.append(r)
+    for r in range(2, len(rows) + 2):
+        ws.cell(row=r, column=4).font = NOTE_FONT
+
+
 def cash(wb):
     ws = wb.create_sheet("Cash")
     header(ws, ["Day", "Cash banked"], [14, 14])
@@ -132,6 +162,7 @@ def main():
     sales(wb)
     salaries(wb)
     mistakes(wb)
+    phones(wb)
     cash(wb)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)

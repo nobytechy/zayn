@@ -56,7 +56,8 @@ public sealed record Finding(
     string RowLabel,
     string Before,
     string After,
-    int Risk)
+    int Risk,
+    bool ViaZayn = false)
 {
     /// <summary>"Net Pay for John Moyo" when we know the context, otherwise "Salaries!C14".</summary>
     public string What =>
@@ -65,7 +66,13 @@ public sealed record Finding(
         : RowLabel.Length > 0 ? $"\"{RowLabel}\" ({Sheet}!{Address})"
         : $"{Sheet}!{Address}";
 
-    public string Describe() => Kind switch
+    /// <summary>
+    /// Changes made by asking Zayn are still reported, and marked as such. A clerk must not be
+    /// able to use the chat itself to change salaries unnoticed.
+    /// </summary>
+    public string Describe() => DescribeChange() + (ViaZayn ? "  (done through the Zayn chat)" : string.Empty);
+
+    private string DescribeChange() => Kind switch
     {
         FindingKind.Modified => $"{What}: {Before} → {After}{PercentText()}",
         FindingKind.Cleared => $"{What}: {Before} → (deleted)",

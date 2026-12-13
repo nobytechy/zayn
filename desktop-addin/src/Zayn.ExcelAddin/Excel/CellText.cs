@@ -37,6 +37,23 @@ internal static class CellText
         return letters.ToString();
     }
 
+    /// <summary>A → 1, Z → 26, AA → 27, XFD → 16384. Returns 0 for anything else.</summary>
+    public static int ColumnNumber(string letters)
+    {
+        var number = 0;
+        foreach (var ch in letters.ToUpperInvariant())
+        {
+            if (ch < 'A' || ch > 'Z')
+            {
+                return 0;
+            }
+
+            number = (number * 26) + (ch - 'A' + 1);
+        }
+
+        return number is >= 1 and <= 16_384 ? number : 0;
+    }
+
     public static string Address(int row, int column) =>
         ColumnLetters(column) + row.ToString(CultureInfo.InvariantCulture);
 }

@@ -282,6 +282,9 @@ internal static class ActivityTracker
 
         public List<Cell> Values { get; } = new();
 
+        /// <summary>At least one change to this cell was written by Zayn (the user asked in the chat).</summary>
+        public bool ViaZayn { get; set; }
+
         public Cell Last => Values.Count > 0 ? Values[Values.Count - 1] : Initial;
     }
 
@@ -425,6 +428,10 @@ internal static class ActivityTracker
         if (history.Last != now)   // records compare by value
         {
             history.Values.Add(now);
+            if (Smart.SheetEditor.IsWriting)
+            {
+                history.ViaZayn = true;
+            }
         }
     }
 
@@ -547,7 +554,7 @@ internal static class ActivityTracker
             risk += 2;
         }
 
-        return new Finding(kind, h.Sheet, CellText.Address(h.Row, h.Column), header, rowLabel, before, after, risk);
+        return new Finding(kind, h.Sheet, CellText.Address(h.Row, h.Column), header, rowLabel, before, after, risk, h.ViaZayn);
     }
 
     /// <summary>

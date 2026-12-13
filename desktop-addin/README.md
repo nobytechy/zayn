@@ -59,6 +59,10 @@ desktop-addin/
    │  └─ SessionReport.cs      findings, risk levels, plain-language report
    ├─ Smart/
    │  ├─ Assistant.cs          routes chat messages to skills (AI brain next)
+   │  ├─ ColumnProfiler.cs     what each column means; what kind of sheet this is
+   │  ├─ PhoneTools.cs         Zimbabwe numbers: check, find repeats, format to 263
+   │  ├─ EditCommands.cs       "change A3 to 300", "change 50 to 3.5"
+   │  ├─ SheetEditor.cs        the ONLY writer: preview, confirm, undo, attribution
    │  ├─ SheetReader.cs        active sheet → Grid (3 bulk COM reads, shared by skills)
    │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)
