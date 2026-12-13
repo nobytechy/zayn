@@ -85,10 +85,14 @@ class GeminiPlanner:
         self._http = client
 
     async def plan(self, request: BrainRequest) -> BrainAnswer:
+        generation: dict = {"temperature": 0, "responseMimeType": "application/json"}
+        if self._settings.gemini_thinking:
+            # Default thinking on current Flash models is "medium": slow for a simple planning task.
+            generation["thinkingConfig"] = {"thinkingLevel": self._settings.gemini_thinking}
         body = {
             "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
             "contents": [{"role": "user", "parts": [{"text": build_prompt(request)}]}],
-            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+            "generationConfig": generation,
         }
         last_error: Exception | None = None
         for attempt in (1, 2):   # one retry: models occasionally return malformed JSON

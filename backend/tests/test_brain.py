@@ -66,11 +66,12 @@ async def test_gemini_retries_once_then_parses():
     def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         assert request.headers["x-goog-api-key"] == "test-key"
+        assert json.loads(request.content)["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
         text = "not json" if calls["n"] == 1 else json.dumps(good)
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        planner = GeminiPlanner(Settings(gemini_api_key="test-key", gemini_model="m"), client)
+        planner = GeminiPlanner(Settings(gemini_api_key="test-key", gemini_model="m", gemini_thinking="low"), client)
         req = BrainRequest.model_validate({"question": "what about Avondale?", "sheet": SHEET})
         answer = await planner.plan(req)
     assert calls["n"] == 2 and answer.plan.filters[0].values == ["Avondale"]
