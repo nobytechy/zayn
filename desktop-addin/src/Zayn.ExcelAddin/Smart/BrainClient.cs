@@ -57,10 +57,16 @@ internal static class BrainClient
     private const int SampleRows = 5;
     private const int MaxValuesPerColumn = 40;
 
-    private static readonly HttpClient Http = new()
+    // Must be LONGER than the backend's worst case (2 Gemini attempts × 20 s), or a slow but
+    // working answer would be reported as a failure.
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
+
+    // UseProxy = false: the backend is on this PC. A company proxy configured in Windows must
+    // never be asked to reach 127.0.0.1.
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false })
     {
         BaseAddress = new Uri(AppInfo.BrainUrl),
-        Timeout = TimeSpan.FromSeconds(25),
+        Timeout = Wait,
     };
 
     public static async Task<BrainResult> AskAsync(BrainJob job)
@@ -79,8 +85,16 @@ internal static class BrainClient
 
             return Parse(new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body), job.Table);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (TaskCanceledException ex)
         {
+            // Connected, but no answer in time: usually a slow internet connection to Gemini.
+            Log.Warn($"Brain timed out after {Wait.TotalSeconds:0} s", ex);
+            return new BrainResult(null, string.Empty,
+                "My AI brain is taking too long to answer (probably a slow internet connection). Please try again in a moment.");
+        }
+        catch (HttpRequestException ex)
+        {
+            // Nothing listening on the port: the backend isn't running.
             Log.Warn("Brain not reachable", ex);
             return new BrainResult(null, string.Empty,
                 "My AI brain isn't running on this PC, so I can only answer the simpler questions right now.\n\n" +

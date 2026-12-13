@@ -102,9 +102,13 @@ class GeminiPlanner:
                 response.raise_for_status()
                 text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
                 return validate(BrainAnswer.model_validate(json.loads(text)), request)
+            except httpx.HTTPStatusError as e:
+                # Show Google's status (e.g. 404 = model name not available for this key, 429 = rate limit)
+                last_error = e
+                log.warning("planner attempt %d: Gemini HTTP %d: %s", attempt, e.response.status_code, e.response.text[:300])
             except (httpx.HTTPError, KeyError, IndexError, json.JSONDecodeError, ValidationError, ValueError) as e:
                 last_error = e
-                log.warning("planner attempt %d failed: %s", attempt, type(e).__name__)
+                log.warning("planner attempt %d failed: %s: %s", attempt, type(e).__name__, str(e)[:200])
         raise RuntimeError("planner failed") from last_error
 
 
