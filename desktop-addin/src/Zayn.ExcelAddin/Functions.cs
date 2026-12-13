@@ -1,4 +1,3 @@
-using System.Reflection;
 using ExcelDna.Integration;
 
 namespace Zayn.ExcelAddin;
@@ -24,9 +23,5 @@ public static class Functions
     }
 
     [ExcelFunction(Name = "ZAYN.VERSION", Description = "Version of the Zayn add-in that is loaded.")]
-    public static string Version()
-    {
-        // Reads the <Version> from the .csproj, which the compiler stamps into the DLL.
-        return Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
-    }
+    public static string Version() => AppInfo.Version;
 }

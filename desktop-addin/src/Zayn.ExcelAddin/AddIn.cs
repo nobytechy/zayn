@@ -1,4 +1,6 @@
+using System;
 using ExcelDna.Integration;
+using Zayn.ExcelAddin.Diagnostics;
 
 namespace Zayn.ExcelAddin;
 
@@ -20,11 +22,44 @@ public sealed class AddIn : IExcelAddIn
 {
     public void AutoOpen()
     {
-        // Step 3 adds logging here; step 5 starts the change watcher here.
+        try
+        {
+            Log.DeleteOldFiles();
+
+            // The first line of every session: what's running, where. When a client sends a
+            // log, this line answers "which version, which Excel, which Windows" instantly.
+            Log.Info(
+                $"Zayn {AppInfo.Version} starting | Excel {ExcelDnaUtil.ExcelVersion} {AppInfo.Bitness} | " +
+                $"{Environment.OSVersion} | .NET CLR {Environment.Version}");
+
+            // Safety nets: errors nobody caught still end up in the log instead of vanishing.
+            ExcelIntegration.RegisterUnhandledExceptionHandler(OnWorksheetFunctionError);
+            AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Startup failed", ex);
+        }
     }
 
     public void AutoClose()
     {
-        // Later: flush the offline log to disk before Excel exits.
+        Log.Info("Zayn stopping");
+        AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+    }
+
+    /// <summary>
+    /// Called when one of our =ZAYN.* functions throws. Whatever we return is shown in the
+    /// cell, so we return Excel's standard #VALUE! error instead of a .NET error message.
+    /// </summary>
+    private static object OnWorksheetFunctionError(object exception)
+    {
+        Log.Error("Worksheet function failed", exception as Exception);
+        return ExcelError.ExcelErrorValue;
+    }
+
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        Log.Error($"Unhandled exception (terminating: {e.IsTerminating})", e.ExceptionObject as Exception);
     }
 }

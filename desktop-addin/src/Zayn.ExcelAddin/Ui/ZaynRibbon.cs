@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using ExcelDna.Integration;
 using ExcelDna.Integration.CustomUI;
+using Zayn.ExcelAddin.Diagnostics;
 
 namespace Zayn.ExcelAddin.Ui;
 
@@ -38,6 +41,14 @@ public sealed class ZaynRibbon : ExcelRibbon
                   supertip='Shows the address and value of the selected cell. A first test that Zayn can read your workbook.'
                   onAction='OnSelectedCell' />
         </group>
+        <group id='zaynHelp' label='Help'>
+          <button id='openLogs'
+                  label='Open logs'
+                  imageMso='FileOpen'
+                  screentip='Open the Zayn log folder'
+                  supertip='Shows the files where Zayn records what it did. Send these to support if something goes wrong.'
+                  onAction='OnOpenLogs' />
+        </group>
       </tab>
     </tabs>
   </ribbon>
@@ -48,9 +59,29 @@ public sealed class ZaynRibbon : ExcelRibbon
     /// <summary>Called by Excel when the "Selected cell" button is clicked.</summary>
     public void OnSelectedCell(IRibbonControl control)
     {
+        Log.Debug("Ribbon: Selected cell clicked");
+
         // Ribbon clicks are not a safe moment to call Excel's C API. QueueAsMacro runs our
         // code as soon as Excel is ready, in a "macro context" where those calls are allowed.
         ExcelAsyncUtil.QueueAsMacro(ShowSelectedCell);
+    }
+
+    /// <summary>Called by Excel when the "Open logs" button is clicked.</summary>
+    public void OnOpenLogs(IRibbonControl control)
+    {
+        try
+        {
+            Log.Info("Ribbon: Open logs clicked");
+            Directory.CreateDirectory(Log.Folder);
+
+            // Quotes around the path: Windows user folders can contain spaces.
+            Process.Start("explorer.exe", $"\"{Log.Folder}\"");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not open log folder", ex);
+            Show("Zayn couldn't open the log folder:\n\n" + Log.Folder);
+        }
     }
 
     private static void ShowSelectedCell()
@@ -69,12 +100,16 @@ public sealed class ZaynRibbon : ExcelRibbon
             var address = (string)XlCall.Excel(XlCall.xlfReftext, selection, true);
             var value = selection.GetValue();
 
+            // Privacy rule: log WHAT happened and WHERE, never the cell's contents.
+            Log.Debug($"Read selection {address}");
+
             Show(value is object[,] block
                 ? $"{address}\n\n{block.GetLength(0)} rows × {block.GetLength(1)} columns selected."
                 : $"{address}\n\nValue: {Describe(value)}");
         }
         catch (Exception ex)
         {
+            Log.Error("Reading the selection failed", ex);
             Show("Sorry, Zayn couldn't read the selection.\n\n" + ex.Message);
         }
     }

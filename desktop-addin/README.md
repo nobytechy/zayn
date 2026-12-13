@@ -44,7 +44,15 @@ Rebuilding while Excel has the add-in loaded fails ("file in use"). Close Excel 
 desktop-addin/
 └─ src/Zayn.ExcelAddin/
    ├─ Zayn.ExcelAddin.csproj   project: framework, packages, version
-   ├─ AddIn.cs                 lifecycle: AutoOpen / AutoClose
+   ├─ AddIn.cs                 lifecycle: AutoOpen / AutoClose, safety nets
+   ├─ AppInfo.cs               version and bitness, reported consistently
    ├─ Functions.cs             worksheet functions (=ZAYN.*)
+   ├─ Diagnostics/Log.cs       file logger (see docs/decisions/0002)
    └─ Ui/ZaynRibbon.cs         the Zayn ribbon tab and its buttons
 ```
+
+## Logs
+
+`%LOCALAPPDATA%\Zayn\logs\zayn-YYYYMMDD.log` (ribbon: Zayn → Help → **Open logs**).
+One file per day, kept 14 days. Debug builds log more detail than Release builds.
+Logs never contain cell contents, only actions, addresses and errors.
