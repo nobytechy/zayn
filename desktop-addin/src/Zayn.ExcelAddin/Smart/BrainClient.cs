@@ -38,8 +38,9 @@ internal sealed class BrainJob
     public QueryPlan? LastPlan { get; }
 }
 
-/// <summary>What came back: a plan to run locally, or a short reply to show as-is.</summary>
-internal sealed record BrainResult(QueryPlan? Plan, string Intro, string? Reply);
+/// <summary>What came back: a plan to run locally, a short reply to show as-is, or one of Zayn's own commands.</summary>
+/// <param name="Command">The message rephrased as a Zayn command ("compare this week vs last week"), run locally.</param>
+internal sealed record BrainResult(QueryPlan? Plan, string Intro, string? Reply, string? Command = null);
 
 /// <summary>
 /// Talks to the Zayn backend (which holds the Gemini key; the add-in never does).
@@ -138,6 +139,11 @@ internal static class BrainClient
     {
         var type = Text(answer, "type");
         var intro = Text(answer, "intro");
+        if (type == "command" && Text(answer, "text") is { Length: > 0 and <= 300 } command)
+        {
+            return new BrainResult(null, intro, null, command);
+        }
+
         if (type != "plan" || answer.TryGetValue("plan", out var planObject) is false || planObject is not IDictionary<string, object> p)
         {
             var reply = Text(answer, "text");

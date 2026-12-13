@@ -338,6 +338,23 @@ internal static class QueryEngine
 
         var filterColumns = new HashSet<int>(filters.Select(f => f.Column));
 
+        // "Which branch is best?", "weakest product": the top (or bottom) one, no number needed.
+        if (top == null && mentions.Any(m => !table.IsNumeric(m.Column) && !filterColumns.Contains(m.Column)))
+        {
+            var best = Regex.IsMatch(text, @" (best|top|leading|strongest|highest|biggest|most|performing well|doing well) ");
+            var worst = !best && Regex.IsMatch(text, @" (worst|weakest|bottom|lowest|poorest|struggling|least|doing badly) ");
+            if (best || worst)
+            {
+                (top, ascending) = (1, worst);
+
+                // "Best" means the main money column (Sales), not every number column at once.
+                if (!mentions.Any(m => table.IsNumeric(m.Column)) && table.MainMeasure is int main)
+                {
+                    mentions = mentions.Append((main, int.MaxValue)).ToList();
+                }
+            }
+        }
+
         // "top 3 products": a named TEXT column that isn't a filter is what to split by.
         if (groupBy == null)
         {
@@ -507,6 +524,25 @@ internal static class QueryEngine
             text.AppendLine($"> I read {string.Join(", ", guessed)}.").AppendLine();
         }
 
+        // Short by default: the formula, row counts and tips go after Answers.More ("how?" shows them).
+        // A note that changes what the number MEANS (values left out) stays visible.
+        var detailsStarted = false;
+        void Details()
+        {
+            if (detailsStarted)
+            {
+                return;
+            }
+
+            detailsStarted = true;
+            if (skipped > 0)
+            {
+                text.AppendLine().AppendLine($"> {skipped} value(s) stored as text were left out, as Excel would. Say \"check my sheet\" to find them.");
+            }
+
+            text.AppendLine(Answers.More);
+        }
+
         var what = Label(plan.Aggregate) + " " + (measures.Count == 0 ? "rows" : JoinNames(measures));
         var firstColumn = measures.Count > 0 ? measures[0].Column : null;
 
@@ -565,7 +601,8 @@ internal static class QueryEngine
                 text.AppendLine($"# {label}: {string.Join(", ", winners)}");
                 var lead = groups[0];
                 var leadShare = grandTotal?[0] is double total && total != 0 ? $" ({lead.Values[0]!.Value / total:P0} of all)" : string.Empty;
-                text.AppendLine($"{lead.Key}: {ValuesText(measures, lead.Values, decimals)}{leadShare}").AppendLine();
+                text.AppendLine($"{lead.Key}: {ValuesText(measures, lead.Values, decimals)}{leadShare}");
+                Details();   // the answer is the winner; the full ranking is one "how?" away
             }
 
             var by = plan.Period switch
@@ -607,7 +644,8 @@ internal static class QueryEngine
                 var example = Formula(plan, table, fc, (split, shown[0].Key));
                 if (example != null)
                 {
-                    text.AppendLine().AppendLine($"> Same in Excel ({shown[0].Key}):").AppendLine(example).Append(LearnIt(example));
+                    Details();
+                    text.AppendLine($"> Same in Excel ({shown[0].Key}):").AppendLine(example).Append(LearnIt(example));
                 }
             }
         }
@@ -631,16 +669,18 @@ internal static class QueryEngine
             var example = Formula(plan, table, firstColumn ?? -1, null);
             if (example != null && plan.Difference == null)
             {
-                text.AppendLine().AppendLine("> Same in Excel:").AppendLine(example).Append(LearnIt(example));
+                Details();
+                text.AppendLine("> Same in Excel:").AppendLine(example).Append(LearnIt(example));
             }
         }
 
         if (plan.Filters.Count > 0 || plan.Dates != null)
         {
+            Details();
             text.AppendLine($"> {rows.Count} matching rows");
         }
 
-        if (skipped > 0)
+        if (skipped > 0 && !detailsStarted)
         {
             text.AppendLine().Append($"> {skipped} value(s) stored as text were left out, as Excel would. Say \"check my sheet\" to find them.");
         }

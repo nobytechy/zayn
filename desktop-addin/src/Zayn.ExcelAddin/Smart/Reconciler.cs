@@ -137,7 +137,7 @@ internal static class Reconciler
         text.AppendLine($"  Total: {nameXA} {NumberChecks.Show(totalA)} · {nameXB} {NumberChecks.Show(totalB)} · " +
                         (Math.Abs(net) < 0.005 ? "balanced" : $"{(net < 0 ? "short" : "over")} {NumberChecks.Show(Math.Abs(net))}"));
 
-        text.AppendLine().Append(Teach(nameA, a, xa, dateA, nameB, b, dateB));
+        text.AppendLine(Answers.More).Append(Teach(nameA, a, xa, dateA, nameB, b, dateB));
         return text.ToString().TrimEnd();
     }
 

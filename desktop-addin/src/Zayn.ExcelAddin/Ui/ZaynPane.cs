@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -34,6 +36,7 @@ public sealed class ZaynPane : UserControl
     private readonly TextBox _input;
     private readonly Label _placeholder;
     private readonly Button _send;
+    private readonly FlowLayoutPanel _chips;
     private readonly Timer _thinkingDelay = new() { Interval = ThinkingDelayMs };
     private bool _busy;
 
@@ -92,7 +95,7 @@ public sealed class ZaynPane : UserControl
         inputRow.Controls.Add(inputBox);
         inputRow.Controls.Add(sendHolder);
 
-        var chips = new FlowLayoutPanel
+        var chips = _chips = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
             Height = 40,
@@ -100,9 +103,14 @@ public sealed class ZaynPane : UserControl
             WrapContents = false,
             BackColor = Brand.ChatBackground,
         };
-        chips.Controls.Add(Chip("Check my sheet"));
-        chips.Controls.Add(Chip("What's the total?"));
-        chips.Controls.Add(Chip("What is this sheet?"));
+        SetChips(Assistant.CurrentSuggestions);
+
+        // Suggestions for the sheet that's open (read on Excel's main thread).
+        ExcelAsyncUtil.QueueAsMacro(() =>
+        {
+            var suggestions = Assistant.SuggestionsForActiveSheet();
+            OnUiThread(() => SetChips(suggestions));
+        });
 
         _thinkingDelay.Tick += (_, _) =>
         {
@@ -130,6 +138,24 @@ public sealed class ZaynPane : UserControl
         }
 
         base.Dispose(disposing);
+    }
+
+    /// <summary>The quick buttons: what makes sense to ask on THIS sheet (changes with the sheet).</summary>
+    private void SetChips(IEnumerable<string> suggestions)
+    {
+        _chips.SuspendLayout();
+        foreach (Control old in _chips.Controls)
+        {
+            old.Dispose();
+        }
+
+        _chips.Controls.Clear();
+        foreach (var text in suggestions.Take(4))
+        {
+            _chips.Controls.Add(Chip(text));
+        }
+
+        _chips.ResumeLayout();
     }
 
     private Button Chip(string text)
@@ -216,7 +242,30 @@ public sealed class ZaynPane : UserControl
                     string reply;
                     try
                     {
-                        reply = Assistant.CompleteBrain(job, await BrainClient.AskAsync(job).ConfigureAwait(false));
+                        var answer = await BrainClient.AskAsync(job).ConfigureAwait(false);
+                        if (answer.Command is { } command)
+                        {
+                            // The AI understood it as one of Zayn's own skills: run it on Excel's
+                            // main thread, exactly as if the user had typed it.
+                            ExcelAsyncUtil.QueueAsMacro(() =>
+                            {
+                                string done;
+                                try
+                                {
+                                    done = Assistant.RunCommand(command);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Error("Command from the AI failed", ex);
+                                    done = "Sorry, something went wrong on my side. It's been logged.";
+                                }
+
+                                OnUiThread(() => Finish(done));
+                            });
+                            return;
+                        }
+
+                        reply = Assistant.CompleteBrain(job, answer);
                     }
                     catch (Exception ex)
                     {
@@ -244,6 +293,7 @@ public sealed class ZaynPane : UserControl
         _thinkingDelay.Stop();
         ShowThinking(false);
         _chat.Add(reply, fromUser: false);
+        SetChips(Assistant.CurrentSuggestions);
         SetBusy(false);
         _input.Focus();
     }

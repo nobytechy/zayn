@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Zayn.ExcelAddin.Diagnostics;
 
 namespace Zayn.ExcelAddin.Smart;
 
@@ -40,10 +41,40 @@ internal static class Assistant
     private static readonly HashSet<string> Noted = new(StringComparer.Ordinal);
     private static string? _info;
 
+    // Short answers: the details of the last answer, shown on "how?" / "more".
+    private const int HowHints = 3;
+    private static readonly HashSet<string> MoreWords = new(StringComparer.Ordinal)
+        { "how", "more", "details", "detail", "show", "the", "formula", "me", "please", "why", "explain", "that", "it", "full", "breakdown", "tell" };
+    private static string? _details;
+    private static int _hintsGiven;
+
     public const string Greeting =
-        "Hi, I'm Zayn. I work on the sheet you have open.\n\n" +
-        "Try: \"what is this sheet?\", \"check my sheet\", \"breakdown for Msasa sales\", " +
-        "\"change A3 to 300\" or \"format numbers to 263\".";
+        "Hi, I'm Zayn. Ask me anything about this sheet, in your own words.\n" +
+        "> Nothing in your sheet changes unless you say yes. Tap a suggestion above to start.";
+
+    /// <summary>Quick buttons for the sheet last read (updated with every answer).</summary>
+    public static IReadOnlyList<string> CurrentSuggestions { get; private set; } = Suggestions.For(null, null);
+
+    /// <summary>Main thread: suggestions for the sheet in front of the user (when the chat opens).</summary>
+    public static IReadOnlyList<string> SuggestionsForActiveSheet()
+    {
+        try
+        {
+            var data = SheetReader.ReadActiveSheet();
+            if (data.Grid == null)
+            {
+                return CurrentSuggestions = Suggestions.For(null, null);
+            }
+
+            var table = new Table(data.Grid);
+            return CurrentSuggestions = Suggestions.For(table, ColumnProfiler.Profile(table));
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Suggestions not read: " + ex.GetType().Name);
+            return CurrentSuggestions;
+        }
+    }
 
     // Only unmistakable words count as "yes": "how do I…" must never apply a pending change.
     private static readonly string[] Yes = { "yes", "yeah", "yep", "ok", "okay", "sure", "apply", "proceed", "confirm" };
@@ -55,17 +86,51 @@ internal static class Assistant
         Remember("user", message);
         _info = null;
         var result = ReplyCore(message);
-        if (result.Text != null && _info != null)
-        {
-            result = result with { Text = result.Text + "\n\n> " + _info };
-        }
-
         if (result.Text != null)
         {
+            result = result with { Text = Present(result.Text) };
             Remember("zayn", result.Text);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The answer as shown: essentials only; the details kept for "how?". The "say how?" hint is
+    /// shown to new users a few times, then Zayn stops repeating it.
+    /// </summary>
+    internal static string Present(string text)
+    {
+        var (shown, details) = Answers.Split(text);
+        _details = details ?? _details;
+        if (details != null && _hintsGiven < HowHints)
+        {
+            _hintsGiven++;
+            shown += "\n> Say \"how?\" to see how it's worked out.";
+        }
+
+        if (_info != null)
+        {
+            shown += "\n\n> " + _info;
+            _info = null;
+        }
+
+        return shown;
+    }
+
+    /// <summary>
+    /// The AI understood the message as one of Zayn's own commands ("compare this week vs last
+    /// week"): run it exactly as if the user had typed it. Main thread. Never asks the AI again.
+    /// </summary>
+    public static string RunCommand(string command)
+    {
+        Log.Debug("Chat: AI turned the message into a Zayn command");
+        var result = ReplyCore(command);
+        var text = result.Brain != null || result.Text == null
+            ? "I'm not sure how to do that on this sheet. Try saying it another way, or tap one of the suggestions."
+            : Present(result.Text);
+        Remember("zayn", text);
+        return text;
     }
 
     /// <summary>Turns the AI's answer into the final text, computed locally. Pure data: any thread.</summary>
@@ -82,7 +147,7 @@ internal static class Assistant
                 plan = plan with { Dates = DateWords.Find(job.Question) };
             }
 
-            text = QueryEngine.Answer(plan, job.Table, result.Intro);
+            text = Present(QueryEngine.Answer(plan, job.Table, result.Intro));
             _lastPlan = plan;
             _lastSheet = job.Sheet;
         }
@@ -129,6 +194,15 @@ internal static class Assistant
             return Say(SheetEditor.Undo());
         }
 
+        // 2b. "how?", "more", "show the formula": the details of the last answer
+        if (_details != null && words.Count is > 0 and <= 4 && words.IsSubsetOf(MoreWords) &&
+            words.Overlaps(new[] { "how", "more", "details", "detail", "formula", "why", "breakdown", "full", "explain" }))
+        {
+            var details = _details;
+            _details = null;
+            return Say(details);
+        }
+
         var data = SheetReader.ReadActiveSheet();
         if (data.Grid == null)
         {
@@ -150,6 +224,13 @@ internal static class Assistant
         }
 
         var profiles = ColumnProfiler.Profile(table);
+        CurrentSuggestions = Suggestions.For(table, profiles);
+
+        // "What can you do?" / "help": examples for THIS sheet.
+        if (Suggestions.AsksHelp(words, message))
+        {
+            return Say(Suggestions.Help(table, profiles));
+        }
 
         // 3. Phone tools (before generic edits: "format numbers to 263" is not "change X to Y")
         var phone = profiles.FirstOrDefault(p => p.Kind == ColumnKind.Phone);
@@ -241,6 +322,14 @@ internal static class Assistant
             return Say(column.Message);
         }
 
+        // 3e. "What if beer price goes to 3?" Shows the effect; changes nothing unless "yes".
+        // Before edits, so "what if price for beer is 3" is never applied as an edit.
+        if (Decisions.WhatIf(message, data.Sheet, table) is { } whatIf)
+        {
+            SheetEditor.Pending = whatIf.Change;
+            return Say(whatIf.Message);
+        }
+
         // 4. Edits
         var edit = EditCommands.TryHandle(message, data, table);
         if (edit != null)
@@ -294,6 +383,17 @@ internal static class Assistant
             return Say(phone != null
                 ? result + "\n\nThere's a phone column too: say \"check phone numbers\" for a phone-specific check."
                 : result);
+        }
+
+        // 6a. Decisions: "which branch needs attention?", "what should I reorder?"
+        if (Decisions.AsksAttention(words) && Decisions.Attention(message, table) is { } attention)
+        {
+            return Say(attention);
+        }
+
+        if (Decisions.AsksReorder(words) && Decisions.Reorder(table) is { } reorder)
+        {
+            return Say(reorder);
         }
 
         // 6b. Stock variance: "check stock", "stock variance", "any stock missing?"

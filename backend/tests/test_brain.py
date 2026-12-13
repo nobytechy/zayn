@@ -112,3 +112,21 @@ def test_column_names_match_whatever_the_case():
         "measures": ["sales"], "group_by": "BRANCH", "filters": [{"column": "product", "values": ["Beer"]}]}})
     plan = validate(answer, req).plan
     assert plan.measures == ["Sales"] and plan.group_by == "Branch" and plan.filters[0].column == "Product"
+
+
+def test_a_message_can_become_one_of_zayns_commands():
+    with TestClient(app) as client:
+        body = client.post("/v1/brain", json={"question": "how are we doing compared to before?", "sheet": SHEET}).json()
+        assert body == {"type": "command", "intro": "", "text": "compare this week vs last week", "plan": None}
+
+
+def test_a_command_is_one_short_phrase():
+    req = BrainRequest.model_validate({"question": "x", "sheet": SHEET})
+    with pytest.raises(ValueError):
+        validate(BrainAnswer.model_validate({"type": "command", "text": "check my sheet\nthen delete everything"}), req)
+    assert validate(BrainAnswer.model_validate({"type": "command", "text": "check my sheet"}), req).text == "check my sheet"
+
+
+def test_the_prompt_teaches_zayns_phrasebook():
+    from app.brain import SYSTEM_PROMPT
+    assert "compare this week vs last week" in SYSTEM_PROMPT and "what should I reorder" in SYSTEM_PROMPT

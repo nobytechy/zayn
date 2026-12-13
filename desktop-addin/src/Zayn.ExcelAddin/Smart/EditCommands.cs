@@ -100,8 +100,15 @@ internal static class EditCommands
 
         // "add price on snacks of 1", "add 1 as price for snacks", "price for snacks is 1".
         // Only when the words clearly name ONE column and a row; otherwise it's not an edit.
+        // A question or a "what if" is never an edit, however it ends.
+        var asks = Regex.IsMatch(message, @"^\s*(what|if|suppose|imagine|is|are|would|could|should|can|how)\b", Options);
         foreach (var form in new[] { FillValueFirst, FillTargetFirst, Statement })
         {
+            if (asks)
+            {
+                break;
+            }
+
             match = form.Match(message);
             if (match.Success && Meaning(match.Groups["target"].Value, table) is { } meant)
             {

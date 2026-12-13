@@ -74,7 +74,7 @@ class Plan(BaseModel):
 
 class BrainAnswer(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    type: Literal["plan", "reply"]
+    type: Literal["plan", "reply", "command"]   # command: one of Zayn's own skills, run in Excel
     intro: str = Field(default="", max_length=300)          # one sentence before the numbers
-    text: str = Field(default="", max_length=1500)          # the reply, when type == "reply"
+    text: str = Field(default="", max_length=1500)          # the reply, or the command phrase
     plan: Plan | None = None

@@ -151,7 +151,10 @@ internal static class Comparer
             return text.ToString();
         }
 
-        // Where the change came from, per category.
+        // Where the change came from, per category. The tables are details; the one-line
+        // explanation is the answer.
+        var headline = text;
+        text = new StringBuilder();
         var dims = Dimensions(table, filters, oldRows.Concat(newRows).ToList());
         var drivers = new List<(string Column, string Key, double Delta, int C)>();
         foreach (var c in dims.Take(2))
@@ -177,10 +180,11 @@ internal static class Comparer
             drivers.AddRange(lines.Select(v => (table.Names[c], v.Key, v.Delta, c)));
         }
 
-        // The one-line explanation a manager wants.
-        text.AppendLine().Append(Explain(table, x, oldRows, newRows, change, drivers, dims, why, words, name));
-        text.AppendLine().Append("> Tip: compare like with like. A week with a public holiday or month-end payday isn't a normal week.");
-        return text.ToString();
+        // The one-line explanation a manager wants, first; the tables after "how?".
+        headline.AppendLine(Explain(table, x, oldRows, newRows, change, drivers, dims, why, words, name)).AppendLine(Answers.More);
+        headline.Append(text.ToString().TrimStart('\r', '\n'));
+        headline.AppendLine().Append("> Tip: compare like with like. A week with a public holiday or month-end payday isn't a normal week.");
+        return headline.ToString();
     }
 
     private static string Explain(Table table, int x, List<int> oldRows, List<int> newRows, double change,
