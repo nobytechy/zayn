@@ -42,6 +42,11 @@ internal static class NumberChecks
         issues.AddRange(UnusualValues(g, table, profiles, rules));
         issues.AddRange(ImpossibleValues(g, table, profiles));
         issues.AddRange(ExtraSpaces(g, table, profiles));
+        if (StockVariance(table) is { } stock)
+        {
+            issues.Add(stock);
+        }
+
         return issues;
     }
 
@@ -464,6 +469,83 @@ internal static class NumberChecks
         }
     }
 
+    // ───────────────────────────── stock ─────────────────────────────
+
+    private static readonly (string Role, string[] Words)[] StockRoles =
+    {
+        ("opening", new[] { "opening", "open", "start", "starting", "b/f", "bf", "brought" }),
+        ("received", new[] { "received", "receipts", "purchases", "purchased", "delivered", "deliveries", "in", "added", "restock", "restocked" }),
+        ("sold", new[] { "sold", "sales", "issued", "out", "used", "consumed", "dispensed" }),
+        ("closing", new[] { "closing", "close", "count", "counted", "physical", "actual", "end", "c/f", "cf", "remaining" }),
+    };
+
+    /// <summary>
+    /// A stock sheet: Opening + Received − Sold should equal the Closing count. Every unit short is
+    /// money; the classic bar loss. Valued at the Cost/Price column when there is one.
+    /// </summary>
+    internal static SheetIssue? StockVariance(Table table)
+    {
+        var g = table.Grid;
+        int? Find(string role)
+        {
+            var words = StockRoles.First(x => x.Role == role).Words;
+            for (var c = 0; c < g.Columns; c++)
+            {
+                var header = Regex.Split(table.Names[c].ToLowerInvariant(), @"[^\p{L}/]+");
+                if (table.IsNumeric(c) && header.Any(w => words.Contains(w)))
+                {
+                    return c;
+                }
+            }
+
+            return null;
+        }
+
+        if (Find("opening") is not int open || Find("sold") is not int sold || Find("closing") is not int close)
+        {
+            return null;
+        }
+
+        var received = Find("received");
+        var cost = Enumerable.Range(0, g.Columns).Where(c => table.IsNumeric(c) && PriceWords.Any(w => table.Names[c].ToLowerInvariant().Contains(w)))
+            .Select(c => (int?)c).FirstOrDefault();
+        var label = Enumerable.Range(0, g.Columns).Where(c => !table.IsNumeric(c)).Select(c => (int?)c).FirstOrDefault();
+
+        var lines = new List<(int R, double Expected, double Counted, double Diff, double? Value)>();
+        foreach (var r in table.DataRows)
+        {
+            if (table.Number(r, open) is not double o || table.Number(r, sold) is not double s || table.Number(r, close) is not double counted)
+            {
+                continue;
+            }
+
+            var expected = o + (received is int rc ? table.Number(r, rc) ?? 0 : 0) - s;
+            var diff = counted - expected;
+            if (Math.Abs(diff) > 0.0001)
+            {
+                lines.Add((r, expected, counted, diff, cost is int cc && table.Number(r, cc) is double unit ? diff * unit : null));
+            }
+        }
+
+        if (lines.Count == 0)
+        {
+            return null;
+        }
+
+        var missing = lines.Where(l => l.Diff < 0).ToList();
+        var lost = missing.Sum(l => l.Value ?? 0);
+        var detail = string.Join("; ", lines.Take(5).Select(l =>
+            $"{(label is int lc ? table.Text(l.R, lc) : g.Address(l.R, close))}: expected {Show(l.Expected)}, counted {Show(l.Counted)} " +
+            $"({(l.Diff < 0 ? "−" : "+")}{Show(Math.Abs(l.Diff))}{(l.Value is double v ? $", {Show(Math.Abs(v))}" : string.Empty)})"));
+        var title = missing.Count > 0
+            ? $"Stock missing: {missing.Count} item(s), {Show(-missing.Sum(l => l.Diff))} units{(lost != 0 ? $" worth {Show(-lost)}" : string.Empty)}"
+            : $"Stock count differs from the records: {lines.Count} item(s)";
+        return new SheetIssue(missing.Count > 0 ? 5 : 3, title,
+            $"Opening + Received − Sold should equal the count. {detail}. " +
+            "Tip: count at the same time every day, and record breakages and free drinks; then any gap left is a real loss.",
+            lines.Take(MaxPerColumn).Select(l => g.Address(l.R, close)).ToList(), lines.Count);
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static int? BestGroup(Grid g, Table table, List<int> categories, List<int> rows, int x)
@@ -503,5 +585,5 @@ internal static class NumberChecks
     }
 
     internal static string Show(double value) =>
-        value.ToString(Math.Abs(value % 1) > 1e-9 ? "#,##0.##" : "#,##0", CultureInfo.CurrentCulture);
+        value.ToString(Math.Abs(value % 1) > 1e-9 ? "#,##0.00" : "#,##0", CultureInfo.CurrentCulture);   // cents shown as cents: 5,348.50
 }

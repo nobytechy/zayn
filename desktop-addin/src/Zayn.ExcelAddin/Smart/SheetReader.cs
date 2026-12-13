@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ExcelDna.Integration;
 using Zayn.ExcelAddin.Excel;
 
@@ -26,6 +27,58 @@ internal static class SheetReader
             return new SheetData(string.Empty, null, "Open a workbook first, then ask me again.");
         }
 
+        return Read(com, (object)sheet);
+    }
+
+    /// <summary>Another sheet of the active workbook, by name ("Cash"). Main thread only.</summary>
+    public static SheetData ReadSheet(string name)
+    {
+        using var com = new ComScope();
+        dynamic app = ExcelDnaUtil.Application;
+        object? workbook = com.Track(app.ActiveWorkbook);
+        if (workbook == null)
+        {
+            return new SheetData(name, null, "Open a workbook first, then ask me again.");
+        }
+
+        try
+        {
+            dynamic wb = workbook;
+            var sheets = com.Track(wb.Worksheets);
+            return Read(com, (object)com.Track(sheets.Item(name)));
+        }
+        catch (Exception)
+        {
+            return new SheetData(name, null, $"I can't find a sheet called \"{name}\" in this workbook.");
+        }
+    }
+
+    /// <summary>The names of the active workbook's worksheets (for "compare Cash with Sales"). Main thread only.</summary>
+    public static IReadOnlyList<string> SheetNames()
+    {
+        using var com = new ComScope();
+        dynamic app = ExcelDnaUtil.Application;
+        object? workbook = com.Track(app.ActiveWorkbook);
+        var names = new List<string>();
+        if (workbook == null)
+        {
+            return names;
+        }
+
+        dynamic wb = workbook;
+        var sheets = com.Track(wb.Worksheets);
+        int count = sheets.Count;
+        for (var i = 1; i <= count; i++)
+        {
+            names.Add((string)com.Track(sheets.Item(i)).Name);
+        }
+
+        return names;
+    }
+
+    private static SheetData Read(ComScope com, object sheetObject)
+    {
+        dynamic sheet = sheetObject;
         string sheetName = sheet.Name;
         object used;
         try

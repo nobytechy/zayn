@@ -74,6 +74,13 @@ def start_here(wb):
         ("Phones", 'Ask: "undo"', "Numbers back exactly as before (including C4 as a number)"),
         ("Sales", 'Ask "breakdown for Msasa sales", then "what about Avondale?"', "Same breakdown for Avondale (local follow-up, instant)"),
         ("Sales", 'Then ask "now by branch" and "only beer"', "Follow-ups keep what you didn't change"),
+        ("Cash", 'Ask: "compare with Sales"', "Matches 7-12 Dec day by day: Tue 8 Dec short 45; 5 days match exactly; the SUMIFS tip"),
+        ("Sales", 'Ask: "compare this week vs last week"', "Both totals, the change, biggest changes by Branch and Product, and where it came from"),
+        ("Sales", 'Ask: "why did sales drop?"', "Latest week vs the week before, and which branch/product explains it (or: it didn't drop)"),
+        ("Sales", 'Ask: "compare msasa and avondale"', "Both totals, who's ahead and by how much, then by Product"),
+        ("Sales", 'Ask: "summarise this sheet"', "Total, best/slowest day, trend, top/weakest Branch and Product, what to ask next"),
+        ("Stock", 'Ask: "check stock"', "Stock missing: Whisky expected 12, counted 9 (3 bottles, 66)"),
+        ("Salaries", 'Ask: "average gross"', "541.67 (6 people: the Total row is not counted) with =AVERAGE(B2:B7)"),
         ("Number slips", 'Ask: "check my sheet"', "Total E14 leaves out 3 rows; Sales = Qty × Price wrong in E10; decimal slip D5; different price D8; missing price D11; extra space A7"),
         ("Number slips", 'Ask: "fix my sheet", reply yes, then undo', "Fixes the total, E10, D5, D11, A7. D8 (2.0) is left: say \"use the usual prices\" if it wasn't a discount"),
         ("Mistakes", 'Ask: "correct this sheet"', "Lists B4 (text → 12), D5 (typed 99 → =B5*C5), D6 (=B6*C5 → =B6*C6), D10; C8 and row 7 under 'These need you'. Reply yes, check, then undo"),
@@ -109,11 +116,13 @@ def sales(wb):
     branches = ["Avondale", "CBD", "Borrowdale", "Msasa"]
     products = {"Beer": 2.5, "Wine": 8.0, "Whisky": 25.0, "Soda": 1.0}
     start = date(2026, 12, 1)
+    per_day = {}
     for i in range(40):
         product = rnd.choice(list(products))
         r = i + 2
-        ws.append([start + timedelta(days=i % 12), rnd.choice(branches), product,
-                   rnd.randint(5, 60), products[product], f"=D{r}*E{r}"])
+        day, qty = start + timedelta(days=i % 12), rnd.randint(5, 60)
+        per_day[day] = per_day.get(day, 0) + qty * products[product]
+        ws.append([day, rnd.choice(branches), product, qty, products[product], f"=D{r}*E{r}"])
         ws.cell(row=r, column=1).number_format = "dd mmm yyyy"
         ws.cell(row=r, column=5).number_format = "#,##0.00"
         ws.cell(row=r, column=6).number_format = "#,##0.00"
@@ -122,6 +131,8 @@ def sales(wb):
     for r, branch in ((42, "Masasa"), (43, "avondale")):
         ws.append([start + timedelta(days=3), branch, "Beer", 10, 2.5, f"=D{r}*E{r}"])
         ws.cell(row=r, column=1).number_format = "dd mmm yyyy"
+        per_day[start + timedelta(days=3)] += 25
+    return per_day
 
 
 def salaries(wb):
@@ -178,13 +189,30 @@ def phones(wb):
         ws.cell(row=r, column=4).font = NOTE_FONT
 
 
-def cash(wb):
+def cash(wb, sales_per_day):
+    """Cash banked 7-12 Dec: exactly each day's sales, except Tue 8 Dec, which is 45 short."""
     ws = wb.create_sheet("Cash")
     header(ws, ["Day", "Cash banked"], [14, 14])
-    for i, amount in enumerate([1250, 980, 1430, 1100, 1675, 2010], start=2):
-        ws.append([(date(2026, 12, 7) + timedelta(days=i - 2)).strftime("%a %d %b"), amount])
+    for i in range(6):
+        day = date(2026, 12, 7) + timedelta(days=i)
+        banked = sales_per_day.get(day, 0) - (45 if day == date(2026, 12, 8) else 0)
+        ws.append([day.strftime("%a %d %b"), banked])
     ws.append(["Week total", "=SUM(B2:B7)"])
     ws["A8"].font = Font(bold=True)
+
+
+def stock(wb):
+    """Weekly bar stock take. Whisky is 3 bottles short; everything else balances."""
+    ws = wb.create_sheet("Stock")
+    header(ws, ["Item", "Opening", "Received", "Sold", "Closing", "Cost"], [14, 9, 9, 8, 9, 8])
+    for item, opening, received, sold, closing, cost in [
+        ("Beer (crate)", 40, 20, 35, 25, 18.0),
+        ("Wine (bottle)", 24, 12, 18, 18, 6.0),
+        ("Whisky (bottle)", 15, 6, 9, 9, 22.0),     # expected 12: 3 missing = 66
+        ("Soda (case)", 30, 10, 22, 18, 7.5),
+        ("Water (case)", 20, 0, 8, 12, 5.0),
+    ]:
+        ws.append([item, opening, received, sold, closing, cost])
 
 
 def number_slips(wb):
@@ -217,12 +245,13 @@ def number_slips(wb):
 def main():
     wb = Workbook()
     start_here(wb)
-    sales(wb)
+    per_day = sales(wb)
     salaries(wb)
     mistakes(wb)
     phones(wb)
-    cash(wb)
+    cash(wb, per_day)
     number_slips(wb)
+    stock(wb)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"Wrote {OUT}")

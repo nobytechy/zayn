@@ -76,7 +76,36 @@ internal sealed class Table
 
     public IReadOnlyList<string> Names { get; }
 
-    public IEnumerable<int> DataRows => Enumerable.Range(DataStart, Math.Max(0, Grid.Rows - DataStart));
+    private List<int>? _dataRows;
+
+    /// <summary>
+    /// The rows that hold data: after the header, WITHOUT total rows ("Total", "Grand total", or a
+    /// row of SUM formulas). A total row is a summary of the data, not data: counting it would
+    /// double every total, and its label "Total" would be mistaken for a name.
+    /// </summary>
+    public IReadOnlyList<int> DataRows => _dataRows ??=
+        Enumerable.Range(DataStart, Math.Max(0, Grid.Rows - DataStart)).Where(r => !IsTotalRow(r)).ToList();
+
+    public bool IsTotalRow(int r)
+    {
+        for (var c = 0; c < Grid.Columns; c++)
+        {
+            if (c < 4 && Grid.Values[r, c] is string s && TotalLabel.IsMatch(s))
+            {
+                return true;
+            }
+
+            if (SumFormula.IsMatch(Grid.Formulas[r, c]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly Regex TotalLabel = new(@"^\s*(grand\s+|sub\s*-?\s*|week\s+|month\s+|day\s+)?totals?\b", RegexOptions.IgnoreCase);
+    private static readonly Regex SumFormula = new(@"^=\s*(SUM|SUBTOTAL)\s*\([^)]*:[^)]*\)\s*$", RegexOptions.IgnoreCase);
 
     public double? Number(int r, int c) => Grid.Values[r, c] is double d ? d : null;
 
@@ -106,6 +135,12 @@ internal sealed class Table
 
     private static readonly string[] MoneyWords =
         { "sales", "amount", "total", "revenue", "value", "net", "pay", "cash", "income", "profit", "turnover" };
+
+    /// <summary>The number column people mean when they don't say: Sales, Amount, Net Pay (money first).</summary>
+    public int? MainMeasure =>
+        Enumerable.Range(0, Grid.Columns).Where(IsDefaultMeasure).OrderByDescending(IsMoney).Select(c => (int?)c).FirstOrDefault();
+
+    public double Sum(IEnumerable<int> rows, int c) => rows.Sum(r => Number(r, c) ?? 0);
 
     /// <summary>Headers like Sales or Amount: the column people usually mean when ranking.</summary>
     public bool IsMoney(int c)
@@ -210,8 +245,8 @@ internal sealed class Table
     public string RangeOf(int c)
     {
         var letters = CellText.ColumnLetters(Grid.FirstColumn + c);
-        var top = Grid.FirstRow + DataStart;
-        var bottom = Grid.FirstRow + Grid.Rows - 1;
+        var top = Grid.FirstRow + (DataRows.Count > 0 ? DataRows[0] : DataStart);
+        var bottom = Grid.FirstRow + (DataRows.Count > 0 ? DataRows[DataRows.Count - 1] : Grid.Rows - 1);   // stops above a Total row
         return $"{letters}{top}:{letters}{bottom}";
     }
 }

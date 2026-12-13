@@ -203,12 +203,60 @@ internal static class Assistant
         }
 
         // 6. Check my sheet
-        if (words.Overlaps(new[] { "check", "mistake", "mistakes", "error", "errors", "wrong", "problem", "problems", "audit" }))
+        if (words.Overlaps(new[] { "check", "mistake", "mistakes", "error", "errors", "wrong", "problem", "problems", "audit" }) && !words.Contains("stock"))
         {
             var result = Format(SheetChecker.CheckActiveSheet());
             return Say(phone != null
                 ? result + "\n\nThere's a phone column too: say \"check phone numbers\" for a phone-specific check."
                 : result);
+        }
+
+        // 6b. Stock variance: "check stock", "stock variance", "any stock missing?"
+        if (words.Contains("stock") && words.Overlaps(new[] { "variance", "missing", "check", "count", "take", "loss", "losses", "short" }))
+        {
+            var stock = NumberChecks.StockVariance(table);
+            return Say(stock == null
+                ? "I can't see a stock sheet here: I need columns like Opening, Received, Sold and Closing (the count). If they're there, every item balances. ✅"
+                : $"# {stock.Title}\n{stock.Detail.Replace("; ", "\n  ")}");
+        }
+
+        // 6c. Two sheets: "compare Cash with Sales", "reconcile cash and sales"
+        var others = SheetsNamed(message, data.Sheet);
+        var reconcileWords = words.Overlaps(new[] { "reconcile", "reconciliation", "match", "balance", "tally" });
+        if ((reconcileWords || words.Overlaps(new[] { "compare", "vs", "versus", "against" })) && others.Count > 0)
+        {
+            var first = others.Count >= 2 ? others[0] : data.Sheet;
+            var second = others.Count >= 2 ? others[1] : others[0];
+            var a = first == data.Sheet ? data : SheetReader.ReadSheet(first);
+            var b = SheetReader.ReadSheet(second);
+            if (a.Grid == null || b.Grid == null)
+            {
+                return Say((a.Grid == null ? a.Note : b.Note) ?? "I couldn't read one of the sheets.");
+            }
+
+            return Say(Reconciler.Reconcile(a.Sheet, new Table(a.Grid), b.Sheet, new Table(b.Grid)));
+        }
+
+        if (reconcileWords && words.Overlaps(new[] { "with", "sheet", "sheets", "and" }))
+        {
+            return Say("Which sheet should I compare this one with? For example: \"compare with Cash\".");
+        }
+
+        // 6d. "This week vs last week", "compare Msasa and Avondale", "why did sales drop?"
+        var comparison = Comparer.Handle(message, table);
+        if (comparison != null)
+        {
+            return Say(comparison);
+        }
+
+        // 6e. "Summarise this sheet", "insights", "analyse this" (when no specific question is asked)
+        if (words.Overlaps(new[] { "summarise", "summarize", "summary", "insights", "insight", "overview", "analyse", "analyze", "analysis", "highlights" }))
+        {
+            var specific = QueryEngine.Parse(message, table);
+            if (specific == null || (specific.Filters.Count == 0 && specific.Measures.Count == 0 && specific.GroupBy == null && specific.Dates == null))
+            {
+                return Say(Insights.Summarise(data.Sheet, table, profiles, SheetChecker.Analyze(data.Grid).Count));
+            }
         }
 
         // 7. Greetings
@@ -239,6 +287,27 @@ internal static class Assistant
     }
 
     private static AssistantResult Say(string text) => new(text);
+
+    /// <summary>Other sheets of this workbook named in the message, in the order they're mentioned.</summary>
+    private static List<string> SheetsNamed(string message, string active)
+    {
+        var text = SheetLanguage.Normalize(message);
+        IReadOnlyList<string> names;
+        try
+        {
+            names = SheetReader.SheetNames();
+        }
+        catch (Exception)
+        {
+            return new List<string>();
+        }
+
+        var found = names
+            .Select(n => (Name: n, At: text.IndexOf(SheetLanguage.Normalize(n), StringComparison.Ordinal)))
+            .Where(x => x.At >= 0)
+            .OrderBy(x => x.At).Select(x => x.Name).ToList();
+        return found.Count == 1 && string.Equals(found[0], active, StringComparison.OrdinalIgnoreCase) ? new List<string>() : found;
+    }
 
     private static string Format(CheckResult result)
     {

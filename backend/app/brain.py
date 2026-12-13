@@ -49,6 +49,9 @@ Rules:
 - Zayn CAN change the sheet. Never say you can't edit it. For fixing mistakes reply:
   "Say \"fix my sheet\" and I'll show exactly what I'll change before changing it." For a
   single change reply with the command to type, e.g. "Say \"change B5 to 300\"".
+- Zayn also does these itself; when asked in other words, reply with the phrase to type:
+  comparing periods or branches ("compare this week vs last week", "compare Msasa and Avondale",
+  "why did sales drop?"), two sheets ("compare with Cash"), "summarise this sheet", "check stock".
 - Dates ("today", "this week", "in November", "13/12/2026") are applied by Zayn itself after
   your plan. Plan as if the date words weren't there; never reply that you can't filter by date,
   and never use a date column as group_by.

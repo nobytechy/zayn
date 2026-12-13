@@ -33,6 +33,8 @@ Two levels of coverage:
 | 1.17 | Type a total instead of a formula (and make it smaller) | Typed total compared with the rows above → fix puts =SUM back | ✅ check |
 | 1.18 | Change one row's amount so Sales ≠ Qty × Price | Row rule learned from the other rows → odd rows listed, fixed with a formula | ✅ check |
 | 1.19 | Sell at a lower price than everyone else (discount, or pocketing the difference) | "Different prices for the same item": owner decides ("use the usual prices") | ✅ check |
+| 1.21 | Bank less cash than was sold | "compare with Sales": every day short or over, with the SUMIFS check to keep in Excel | ✅ reconcile |
+| 1.22 | Stock going missing (sold but not rung up, taken) | Opening + Received − Sold vs the count, valued at cost | ✅ check |
 | 1.20 | Shrink a total with a negative amount, or record sales on a wrong date | Negative values / future dates / dates far from the rest | ✅ check |
 | 1.11 | Backdated rows inserted into a closed period | Recorded as edits; "closed period" rules on dashboard | 🔜 backend rules |
 

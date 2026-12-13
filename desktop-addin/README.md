@@ -89,7 +89,10 @@ desktop-addin/
    │  ├─ SheetReader.cs        active sheet → Grid (3 bulk COM reads, shared by skills)
    │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder (+ how to fix each)
    │  ├─ SheetFixer.cs         "Fix my sheet": safe fixes after yes; the rest explained
-   │  ├─ NumberChecks.cs       totals that don't add up, row maths, slips, odd prices, impossible values
+   │  ├─ NumberChecks.cs       totals that don't add up, row maths, slips, odd prices, impossible values, stock variance
+   │  ├─ Reconciler.cs         "compare with Cash": two sheets matched by day/branch, short and over
+   │  ├─ Comparer.cs           this week vs last week, Msasa vs Avondale, "why did sales drop?"
+   │  ├─ Insights.cs           "summarise this sheet": what an analyst would tell the owner first
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)
    ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/

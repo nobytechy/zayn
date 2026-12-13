@@ -472,6 +472,9 @@ internal static class DateWords
         return new DateRange(day, day.AddDays(1), word == null ? text : $"{word} ({text})");
     }
 
+    /// <summary>A range with a readable label ("7–13 Dec 2026", or "last week (…)" when a word is given).</summary>
+    internal static DateRange Make(DateTime from, DateTime until, string? word = null) => Range(from, until, word);
+
     private static DateRange Range(DateTime from, DateTime until, string? word)
     {
         // Invariant culture: English month names whatever the Windows language. "%d" is the day
