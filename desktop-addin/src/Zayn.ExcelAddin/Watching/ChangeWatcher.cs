@@ -61,11 +61,24 @@ internal static class ChangeWatcher
     /// <summary>Call on Excel's main thread (from QueueAsMacro).</summary>
     public static void Start()
     {
-        ExcelEvents.Connect();
-        ReconcileOpenWorkbooks();
+        // Each layer starts independently: if live events can't be hooked, the reconciliation
+        // scan must still run. Two layers only protect us if one failing doesn't stop the other.
+        try
+        {
+            ExcelEvents.Connect();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not hook Excel events; relying on reconciliation scans only", ex);
+        }
+
         _timer = new Timer(_ => ExcelAsyncUtil.QueueAsMacro(SafeReconcile), null, ScanInterval, ScanInterval);
+        SafeReconcile();
         Log.Info("Change watcher started");
     }
+
+    /// <summary>Checks all open workbooks right now (main thread), e.g. when the user clicks the status button.</summary>
+    public static void RefreshNow() => SafeReconcile();
 
     public static void Stop()
     {

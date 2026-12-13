@@ -111,13 +111,17 @@ public sealed class ZaynRibbon : ExcelRibbon
     {
         try
         {
+            // Check right now instead of waiting for the next 2-minute scan, so a range named
+            // a moment ago is picked up the first time the user clicks.
+            ChangeWatcher.RefreshNow();
+
             if (ChangeWatcher.ActiveWatchedRanges == 0)
             {
                 Show("To protect important cells (cash, stock, totals):\n\n" +
                      "1. Select the cells.\n" +
                      "2. Click the Name Box (left of the formula bar).\n" +
                      "3. Type a name starting with ZAYN_, e.g. ZAYN_Cash, and press Enter.\n\n" +
-                     "Zayn starts watching them within two minutes, or immediately when you switch back to this workbook.");
+                     "Then click this button again: Zayn starts watching straight away.");
                 return;
             }
 
