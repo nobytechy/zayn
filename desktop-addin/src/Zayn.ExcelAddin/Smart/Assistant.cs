@@ -187,6 +187,38 @@ internal static class Assistant
             return Say(preview);
         }
 
+        // 3d. Building in Excel: charts, summary sheets, lookups, calculated columns, total rows
+        if (Builder.WantsChart(words) || Builder.WantsSummarySheet(words))
+        {
+            var (change, preview) = Builder.Summary(message, data.Sheet, table, chart: Builder.WantsChart(words));
+            SheetEditor.Pending = change;
+            return Say(preview);
+        }
+
+        if (Builder.WantsLookup(words))
+        {
+            var source = SheetsNamed(message, data.Sheet).FirstOrDefault(n => !string.Equals(n, data.Sheet, StringComparison.OrdinalIgnoreCase));
+            if (source != null && SheetReader.ReadSheet(source) is { Grid: { } otherGrid })
+            {
+                var (change, preview) = Builder.Lookup(message, data.Sheet, table, source, new Table(otherGrid), Excel.ExcelFeatures.Level());
+                SheetEditor.Pending = change;
+                return Say(preview);
+            }
+        }
+
+        if (Builder.WantsTotalRow(words))
+        {
+            var (change, preview) = Builder.TotalRow(data.Sheet, table);
+            SheetEditor.Pending = change;
+            return Say(preview);
+        }
+
+        if (words.Contains("add") && Builder.Column(message, data.Sheet, table) is { } column)
+        {
+            SheetEditor.Pending = column.Change;
+            return Say(column.Message);
+        }
+
         // 4. Edits
         var edit = EditCommands.TryHandle(message, data, table);
         if (edit != null)

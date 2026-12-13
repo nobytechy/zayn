@@ -95,6 +95,7 @@ desktop-addin/
    │  ├─ Insights.cs           "summarise this sheet": what an analyst would tell the owner first
    │  ├─ FunctionGuide.cs      offline guide to ~90 Excel functions: plain words, example, versions, tips
    │  ├─ FormulaExplainer.cs   "explain D6": a formula in plain words + the traps it falls into
+   │  ├─ Builder.cs            summary sheets, charts, lookup columns, calculated columns, total rows (live formulas)
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)
    ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/

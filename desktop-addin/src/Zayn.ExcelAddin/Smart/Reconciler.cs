@@ -156,7 +156,7 @@ internal static class Reconciler
     }
 
     /// <summary>A text column on both sheets with the same header (Branch, Item) and overlapping values.</summary>
-    private static (int A, int B)? SharedCategory(Table a, Table b)
+    internal static (int A, int B)? SharedCategory(Table a, Table b)
     {
         for (var ca = 0; ca < a.Grid.Columns; ca++)
         {

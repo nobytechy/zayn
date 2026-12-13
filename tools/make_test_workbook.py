@@ -86,6 +86,12 @@ def start_here(wb):
         ("Any", 'Ask: "which excel functions should I know?"', "The 16 essentials, one line each"),
         ("Mistakes", 'Click D6, ask: "explain this formula"', "Qty of Soda (B6) × Price of Juice (C5) ← row 5, not this row; different from the rest of the column"),
         ("Sales", 'Ask: "total sales for msasa"', "The answer, the SUMIFS formula, and 'Learn it: say explain SUMIFS'"),
+        ("Sales", 'Ask: "make a summary sheet of sales by branch and product", reply yes', "New sheet: branches × products of live SUMIFS formulas, totals; undo removes it"),
+        ("Sales", 'Ask: "chart sales per day", reply yes', "New sheet with sales per day (real dates) and a line chart"),
+        ("Sales", 'Ask: "add cost from Price List", reply yes', "New Cost column G with XLOOKUP (INDEX/MATCH on older Excel); all rows found"),
+        ("Sales", 'Ask: "add a profit column = sales minus cost" (after the Cost column)', "Profit = Sales - Cost in every row, as formulas"),
+        ("Sales", 'Ask: "add VAT 15% of sales"', "=ROUND(F2*15%,2) in a new column, with the rate-cell tip"),
+        ("Salaries", 'Ask: "add a total row"', "Says there's already a total row"),
         ("Number slips", 'Ask: "check my sheet"', "Total E14 leaves out 3 rows; Sales = Qty × Price wrong in E10; decimal slip D5; different price D8; missing price D11; extra space A7"),
         ("Number slips", 'Ask: "fix my sheet", reply yes, then undo', "Fixes the total, E10, D5, D11, A7. D8 (2.0) is left: say \"use the usual prices\" if it wasn't a discount"),
         ("Mistakes", 'Ask: "correct this sheet"', "Lists B4 (text → 12), D5 (typed 99 → =B5*C5), D6 (=B6*C5 → =B6*C6), D10; C8 and row 7 under 'These need you'. Reply yes, check, then undo"),
@@ -220,6 +226,14 @@ def stock(wb):
         ws.append([item, opening, received, sold, closing, cost])
 
 
+def price_list(wb):
+    """One list of prices and costs, for lookups ("add cost from Price List")."""
+    ws = wb.create_sheet("Price List")
+    header(ws, ["Product", "Price", "Cost"], [12, 8, 8])
+    for product, price, cost in [("Beer", 2.5, 1.5), ("Wine", 8, 5), ("Whisky", 25, 15), ("Soda", 1, 0.4)]:
+        ws.append([product, price, cost])
+
+
 def number_slips(wb):
     """One planted example of each 'numbers that don't add up' check (all TYPED, like many real sheets)."""
     ws = wb.create_sheet("Number slips")
@@ -257,6 +271,7 @@ def main():
     cash(wb, per_day)
     number_slips(wb)
     stock(wb)
+    price_list(wb)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"Wrote {OUT}")
