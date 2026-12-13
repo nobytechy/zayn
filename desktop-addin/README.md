@@ -30,8 +30,9 @@ Check your Excel: File → Account → About Excel.
 4. Opening an `.xll` starts Excel with no workbook. Press **Ctrl+N** for a blank one.
 5. In any cell: `=ZAYN.HELLO("Noby")` → `Hello Noby, from Zayn`
    and `=ZAYN.VERSION()` → the version from the `.csproj`.
-6. The **Zayn** tab appears first on the ribbon (right after File). **Ask Zayn** opens the
-   side panel for that workbook window; **Help → This workbook** shows what Zayn can see.
+6. The **Zayn** tab appears first on the ribbon (right after File) with two buttons:
+   **Ask Zayn** opens the chat beside the sheet; **Help** holds WhatsApp support, Protect
+   selected cells, About this workbook and Open logs.
 
 If the Zayn tab doesn't appear: File → Options → Advanced → General → tick
 **Show add-in user interface errors**, reload the add-in, and read the error Excel shows.
@@ -56,6 +57,9 @@ desktop-addin/
    ├─ Activity/
    │  ├─ ActivityTracker.cs    follows every workbook open → close (ADR 0003)
    │  └─ SessionReport.cs      findings, risk levels, plain-language report
+   ├─ Smart/
+   │  ├─ Assistant.cs          routes chat messages to skills (AI brain next)
+   │  └─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
    ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/
    │  ├─ ChangeRecord.cs       one observed change (plain data)

@@ -11,4 +11,11 @@ public static class AppInfo
         Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
 
     public static string Bitness => Environment.Is64BitProcess ? "64-bit" : "32-bit";
+
+    /// <summary>
+    /// WhatsApp number for Help → "Chat with us on WhatsApp", international format, digits only
+    /// (e.g. "2637XXXXXXXX"). Empty = not configured yet; the button says so.
+    /// TODO: move to the client settings file once the installer exists.
+    /// </summary>
+    public const string SupportWhatsApp = "";
 }

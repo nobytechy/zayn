@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -43,43 +44,24 @@ public sealed class ZaynRibbon : ExcelRibbon
                   size='large'
                   getImage='GetLogo'
                   screentip='Ask Zayn'
-                  supertip='Open the Zayn panel beside your sheet.'
+                  supertip='Open the Zayn chat beside your sheet. Ask questions or say &quot;check my sheet&quot;.'
                   onAction='OnAskZayn' />
-          <button id='protectCells'
-                  label='Protect cells'
-                  size='large'
-                  imageMso='ReviewProtectSheet'
-                  screentip='Protect the selected cells'
-                  supertip='Select important cells (cash, stock, totals), click here and give them a name. Zayn records every change to them.'
-                  onAction='OnProtectCells' />
-          <button id='watchStatus'
-                  size='large'
-                  getLabel='GetWatchLabel'
-                  getImage='GetWatchImage'
-                  screentip='Change monitoring'
-                  getSupertip='GetWatchSupertip'
-                  onAction='OnWatchStatus' />
-        </group>
-        <group id='zaynHelp' label='Help'>
-          <button id='workbookInfo'
-                  label='This workbook'
-                  imageMso='FileProperties'
-                  screentip='About this workbook'
-                  supertip='Shows the sheets, data size and named ranges Zayn can see in this workbook.'
-                  onAction='OnWorkbookInfo' />
-          <button id='openLogs'
-                  label='Open logs'
-                  imageMso='FileOpen'
-                  screentip='Open the Zayn log folder'
-                  supertip='Shows the files where Zayn records what it did. Send these to support if something goes wrong.'
-                  onAction='OnOpenLogs' />
+          <menu id='helpMenu' label='Help' size='large' getImage='GetHelpIcon' itemSize='normal'>
+            <button id='whatsApp' label='Chat with us on WhatsApp' onAction='OnWhatsApp' />
+            <menuSeparator id='helpSep1' />
+            <button id='protectCells' label='Protect selected cells…' onAction='OnProtectCells' />
+            <button id='workbookInfo' label='About this workbook' onAction='OnWorkbookInfo' />
+            <menuSeparator id='helpSep2' />
+            <button id='openLogs' label='Open logs (for support)' onAction='OnOpenLogs' />
+          </menu>
         </group>
       </tab>
     </tabs>
   </ribbon>
 </customUI>";
 
-    private IRibbonUI? _ribbon;
+    /// <summary>Handle to our ribbon, for asking Excel to redraw controls when state changes.</summary>
+    public static IRibbonUI? Ui { get; private set; }
 
     public override string GetCustomUI(string ribbonId) => RibbonXml;
 
@@ -89,29 +71,38 @@ public sealed class ZaynRibbon : ExcelRibbon
     /// </summary>
     public void OnRibbonLoad(IRibbonUI ribbon)
     {
-        _ribbon = ribbon;
-
-        // Live status: whenever the watcher records something, ask Excel to redraw that one
-        // button. Excel then calls GetWatchLabel/GetWatchImage again for fresh values.
-        ChangeWatcher.StatusChanged += () => _ribbon?.InvalidateControl("watchStatus");
+        Ui = ribbon;
         Log.Debug("Ribbon loaded");
     }
 
-    public string GetWatchLabel(IRibbonControl control) =>
-        ChangeWatcher.ActiveWatchedRanges == 0 ? "Not watching"
-        : ChangeWatcher.ChangesThisSession == 0 ? "Watching"
-        : ChangeWatcher.ChangesThisSession == 1 ? "1 change"
-        : $"{ChangeWatcher.ChangesThisSession} changes";
+    public Bitmap GetHelpIcon(IRibbonControl control) => Brand.StatusIcon(Brand.Primary, "?");
 
-    public Bitmap GetWatchImage(IRibbonControl control) =>
-        ChangeWatcher.ActiveWatchedRanges == 0 ? Brand.StatusIcon(Brand.Idle, "–")
-        : ChangeWatcher.ChangesThisSession == 0 ? Brand.StatusIcon(Brand.Primary, "✓")
-        : Brand.StatusIcon(Brand.Alert, "!");
+    /// <summary>Opens a WhatsApp chat with Zayn support, pre-filled with version details.</summary>
+    public void OnWhatsApp(IRibbonControl control)
+    {
+        try
+        {
+            Log.Info("Ribbon: WhatsApp support clicked");
+            var number = new string(AppInfo.SupportWhatsApp.Where(char.IsDigit).ToArray());
+            if (number.Length == 0)
+            {
+                Show("The support WhatsApp number hasn't been set up yet.");
+                return;
+            }
 
-    public string GetWatchSupertip(IRibbonControl control) =>
-        ChangeWatcher.ActiveWatchedRanges == 0
-            ? "No cells are protected in this workbook. Click to see how to protect them."
-            : $"Zayn is watching {ChangeWatcher.ActiveWatchedRanges} range(s) in this workbook. Click to see recent changes.";
+            // Version details help support answer faster. Never include workbook data here.
+            var message = $"Hi Zayn support, I need help. (Zayn {AppInfo.Version}, Excel {AppInfo.Bitness})";
+
+            // wa.me opens WhatsApp Desktop if installed, otherwise WhatsApp Web in the browser.
+            // .NET Framework's Process.Start hands URLs to Windows (ShellExecute), which picks the app.
+            Process.Start("https://wa.me/" + number + "?text=" + Uri.EscapeDataString(message));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not open WhatsApp", ex);
+            Show("Zayn couldn't open WhatsApp on this computer.");
+        }
+    }
 
     /// <summary>One question, then done: select cells → click → name them → watched.</summary>
     public void OnProtectCells(IRibbonControl control)
@@ -149,58 +140,6 @@ public sealed class ZaynRibbon : ExcelRibbon
             Show("Sorry, Zayn couldn't protect those cells.\n\n" + ex.Message);
         }
     }
-
-    /// <summary>Shows how to start watching, or the most recent recorded changes.</summary>
-    public void OnWatchStatus(IRibbonControl control)
-    {
-        try
-        {
-            // Check right now instead of waiting for the next 2-minute scan, so a range named
-            // a moment ago is picked up the first time the user clicks.
-            ChangeWatcher.RefreshNow();
-
-            if (ChangeWatcher.ActiveWatchedRanges == 0)
-            {
-                Show("No cells are protected in this workbook yet.\n\n" +
-                     "Select the important cells (cash, stock, totals), then click Protect cells.");
-                return;
-            }
-
-            var recent = ChangeWatcher.RecentChanges;
-            if (recent.Count == 0)
-            {
-                Show($"Watching {ChangeWatcher.ActiveWatchedRanges} range(s). No changes recorded yet this session.");
-                return;
-            }
-
-            var text = new StringBuilder($"Most recent changes ({ChangeWatcher.ChangesThisSession} this session):\n\n");
-            for (var i = recent.Count - 1; i >= Math.Max(0, recent.Count - 10); i--)
-            {
-                text.AppendLine($"{recent[i].At:HH:mm}  {Describe(recent[i])}");
-            }
-
-            Show(text.ToString());
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Could not show watch status", ex);
-            Show("Sorry, Zayn couldn't show the change list.\n\n" + ex.Message);
-        }
-    }
-
-    /// <summary>Plain-language description. Shown on this PC only, so values are fine here.</summary>
-    private static string Describe(ChangeRecord r) => r.Kind switch
-    {
-        ChangeKind.Cell when r.FormulaReplacedByValue =>
-            $"⚠ {r.Sheet}!{r.Address}: formula {r.BeforeFormula} replaced by typed value {r.After}",
-        ChangeKind.Cell => $"{r.Sheet}!{r.Address}: {r.Before} → {r.After}",
-        ChangeKind.Unreported => $"⚠ {r.Sheet}!{r.Address}: {r.Before} → {r.After} (Excel never reported this edit)",
-        ChangeKind.Bulk => $"⚠ {r.After}",
-        ChangeKind.Structural => $"⚠ Rows/columns changed at {r.Sheet}!{r.Address} ({r.RangeName})",
-        ChangeKind.WatchDefinition when r.Before == "(did not exist)" => $"✚ Started watching {r.Address}",
-        ChangeKind.WatchDefinition => $"⚠ Watch range {r.Address}: {r.Before} → {r.After}",
-        _ => $"⚠ {r.Address}: {r.Before} → {r.After}",
-    };
 
     /// <summary>Supplies the Zayn logo for any control with getImage='GetLogo'.</summary>
     public Bitmap? GetLogo(IRibbonControl control)
