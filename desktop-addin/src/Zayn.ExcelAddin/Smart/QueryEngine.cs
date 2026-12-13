@@ -33,6 +33,8 @@ internal sealed record Filter(int Column, IReadOnlyList<string> Values);
 /// <param name="Breakdown">The user asked to split the result up, even without saying by what.</param>
 /// <param name="Difference">A per-row computed measure, e.g. Profit = Sales − Cost (comes from the AI).</param>
 /// <param name="Guesses">Typos Zayn corrected to understand the question ("“masasa” as Msasa"), shown with the answer.</param>
+/// <param name="Dates">Only rows in this date range ("this week", "November").</param>
+/// <param name="Period">Split over time: per day, week or month.</param>
 internal sealed record QueryPlan(
     Aggregate Aggregate,
     IReadOnlyList<int> Measures,
@@ -42,7 +44,9 @@ internal sealed record QueryPlan(
     bool Ascending,
     bool Breakdown,
     Difference? Difference = null,
-    IReadOnlyList<string>? Guesses = null);
+    IReadOnlyList<string>? Guesses = null,
+    DateRange? Dates = null,
+    Period? Period = null);
 
 /// <summary>A measure computed per row as Plus − Minus, e.g. Profit = Sales − Cost.</summary>
 internal sealed record Difference(string Name, int Plus, int Minus);
@@ -137,6 +141,68 @@ internal sealed class Table
         return values;
     }
 
+    private bool _dateSearched;
+    private int? _dateColumn;
+
+    /// <summary>
+    /// The column the dates are in: one whose header says so ("Date", "Day", "When") and whose
+    /// cells mostly are dates, or else a text column that is almost all dates ("13/12/2026").
+    /// </summary>
+    public int? DateColumn
+    {
+        get
+        {
+            if (!_dateSearched)
+            {
+                _dateColumn = FindDateColumn();
+                _dateSearched = true;
+            }
+
+            return _dateColumn;
+        }
+    }
+
+    public DateTime? Date(int r, int c) => DateWords.FromCell(Grid.Values[r, c]);
+
+    /// <summary>True when the dates are real Excel dates (so SUMIFS can compare them), not text.</summary>
+    public bool HasRealDates(int c) =>
+        DataRows.Where(r => !Grid.IsEmpty(r, c)).All(r => Grid.Values[r, c] is double);
+
+    private int? FindDateColumn()
+    {
+        string[] hints = { "date", "day", "dated", "when", "dates" };
+        double Share(int c)
+        {
+            var filled = DataRows.Where(r => !Grid.IsEmpty(r, c)).ToList();
+            return filled.Count < 2 ? 0 : (double)filled.Count(r => Date(r, c) != null) / filled.Count;
+        }
+
+        for (var c = 0; c < Grid.Columns; c++)
+        {
+            var words = Regex.Split(Names[c].ToLowerInvariant(), @"[^\p{L}]+");
+            if (words.Any(w => hints.Contains(w)) && Share(c) >= 0.6)
+            {
+                return c;
+            }
+        }
+
+        // No header hint: only TEXT dates count. Plain numbers could be anything (quantities, IDs).
+        for (var c = 0; c < Grid.Columns; c++)
+        {
+            if (!IsNumeric(c) && Share(c) >= 0.8)
+            {
+                return c;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Does row r pass every filter of the plan (values and dates)?</summary>
+    public bool Matches(int r, QueryPlan plan) =>
+        plan.Filters.All(f => Keeps(r, f)) &&
+        (plan.Dates == null || (DateColumn is int dc && Date(r, dc) is DateTime d && plan.Dates.Contains(d)));
+
     public bool Keeps(int r, Filter filter) =>
         filter.Values.Contains(Text(r, filter.Column), StringComparer.OrdinalIgnoreCase);
 
@@ -195,13 +261,20 @@ internal static class QueryEngine
         var guesses = new List<string>();
         var mentions = SheetLanguage.Columns(text, table, guesses);
         var filters = SheetLanguage.Values(text, table, guesses);
+        var hasDates = table.DateColumn != null;
+        var dates = hasDates ? DateWords.Find(message, guesses) : null;
+        var period = hasDates ? DateWords.FindPeriod(message) : null;
 
         // "per branch", "by day": the column named after a grouping word is the split.
         int? groupBy = null;
         var groupWordAt = GroupWords.Select(w => text.IndexOf(w, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
         if (groupWordAt >= 0)
         {
-            var after = mentions.Where(m => m.Position > groupWordAt).OrderBy(m => m.Position).ToList();
+            // Only a text (or date) column can be split by. "top branch by sales" ranks BY the
+            // Sales numbers; it doesn't split by them.
+            var after = mentions
+                .Where(m => m.Position > groupWordAt && (!table.IsNumeric(m.Column) || m.Column == table.DateColumn))
+                .OrderBy(m => m.Position).ToList();
             if (after.Count > 0)
             {
                 groupBy = after[0].Column;
@@ -226,11 +299,20 @@ internal static class QueryEngine
             .Distinct()
             .ToList();
 
+        // "sales by date": splitting by the date column means per day, not per raw date number.
+        if (groupBy != null && groupBy == table.DateColumn)
+        {
+            period ??= Period.Day;
+            groupBy = null;
+        }
+
         // No calculation word ("show Msasa sales", "breakdown for Msasa"): a sum is what people mean.
         if (aggregate == null)
         {
-            var namesSomething = filters.Count > 0 || measures.Count > 0 || groupBy != null;
-            if (top != null || (breakdown && namesSomething) || (filters.Count > 0 && measures.Count > 0))
+            var namesSomething = filters.Count > 0 || measures.Count > 0 || groupBy != null || dates != null || period != null;
+            var narrowed = filters.Count > 0 || dates != null || period != null;
+            if (top != null || (breakdown && namesSomething) || (narrowed && measures.Count > 0) ||
+                (dates != null && filters.Count > 0))
             {
                 aggregate = Aggregate.Sum;
             }
@@ -241,7 +323,7 @@ internal static class QueryEngine
         }
 
         return new QueryPlan(aggregate.Value, measures, groupBy, filters, top, ascending, breakdown || top != null,
-            Guesses: guesses.Count > 0 ? guesses : null);
+            Guesses: guesses.Count > 0 ? guesses : null, Dates: dates, Period: period);
     }
 
     private static (int? Top, bool Ascending) DetectTop(string text)
@@ -270,19 +352,23 @@ internal static class QueryEngine
         var filters = SheetLanguage.Values(text, table, guesses);
         var mentions = SheetLanguage.Columns(text, table, guesses);
         var (top, ascending) = DetectTop(text);
+        var hasDates = table.DateColumn != null;
+        var dates = hasDates ? DateWords.Find(message, guesses) : null;
+        var period = hasDates ? DateWords.FindPeriod(message) : null;
+        var clearDates = hasDates && DateWords.ClearsDates(message);
 
         // A follow-up must LOOK like one: "what about…", "and…", "now by…", or a very short
         // message naming a value ("Avondale?"). Otherwise a new question like "which branch is
         // performing well?" would be wrongly glued onto the previous one.
         var starters = new[] { " what about ", " how about ", " and ", " same for ", " now ", " also ", " instead ", " only " };
         var startsLikeFollowUp = starters.Any(w => text.StartsWith(w, StringComparison.Ordinal));
-        var shortWithValue = words.Length <= 4 && filters.Count > 0;
+        var shortWithValue = words.Length <= 4 && (filters.Count > 0 || dates != null || period != null);
         if (!startsLikeFollowUp && !shortWithValue)
         {
             return null;
         }
 
-        if (filters.Count == 0 && mentions.Count == 0 && top == null)
+        if (filters.Count == 0 && mentions.Count == 0 && top == null && dates == null && period == null && !clearDates)
         {
             return null;
         }
@@ -311,6 +397,8 @@ internal static class QueryEngine
             Top = top ?? last.Top,
             Ascending = top != null ? ascending : last.Ascending,
             Guesses = guesses.Count > 0 ? guesses : null,
+            Dates = clearDates ? null : dates ?? last.Dates,
+            Period = period ?? last.Period,
         };
     }
 
@@ -324,7 +412,12 @@ internal static class QueryEngine
 
     public static string Answer(QueryPlan plan, Table table, string intro = "")
     {
-        var rows = table.DataRows.Where(r => plan.Filters.All(f => table.Keeps(r, f))).ToList();
+        if ((plan.Dates != null || plan.Period != null) && table.DateColumn == null)
+        {
+            return "I couldn't find a column of dates on this sheet. Is there one? (Its header should say \"Date\".)";
+        }
+
+        var rows = table.DataRows.Where(r => table.Matches(r, plan)).ToList();
         var filterText = FilterText(plan, table);
 
         if (rows.Count == 0)
@@ -344,7 +437,8 @@ internal static class QueryEngine
             return "I couldn't find a column of numbers to calculate on. Which one do you mean? (e.g. \"total of Sales\")";
         }
 
-        var group = plan.GroupBy ?? (plan.Breakdown ? PickGroup(table, rows, used) : null);
+        var group = plan.Period != null ? table.DateColumn
+            : plan.GroupBy ?? (plan.Breakdown ? PickGroup(table, rows, used) : null);
         var skipped = 0;
         var text = new StringBuilder();
         if (intro.Length > 0)
@@ -363,16 +457,40 @@ internal static class QueryEngine
 
         if (group is int split)
         {
+            // Over time ("per day"), groups are periods, shown in date order unless ranking.
+            var period = plan.Period;
+            var starts = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            var showYear = period != null && rows.Select(r => table.Date(r, split)?.Year).Where(y => y != null).Distinct().Count() > 1;
+            string KeyOf(int r)
+            {
+                if (period is not Period p)
+                {
+                    return table.Text(r, split);
+                }
+
+                if (table.Date(r, split) is not DateTime day)
+                {
+                    return string.Empty;
+                }
+
+                var (key, start) = DateWords.Bucket(day, p, showYear);
+                starts[key] = start;
+                return key;
+            }
+
             var groups = rows
-                .Where(r => table.Text(r, split).Length > 0)
-                .GroupBy(r => table.Text(r, split), StringComparer.OrdinalIgnoreCase)
-                .Select(x => (Key: x.Key, Values: Values(plan.Aggregate, x.ToList(), measures, table, ref skipped)))
+                .Select(r => (Row: r, Key: KeyOf(r)))
+                .Where(x => x.Key.Length > 0)
+                .GroupBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(x => (Key: x.Key, Values: Values(plan.Aggregate, x.Select(y => y.Row).ToList(), measures, table, ref skipped)))
                 .Where(x => x.Values[0].HasValue)
                 .ToList();
 
-            groups = plan.Ascending
-                ? groups.OrderBy(x => x.Values[0]!.Value).ToList()
-                : groups.OrderByDescending(x => x.Values[0]!.Value).ToList();
+            groups = period != null && plan.Top == null
+                ? groups.OrderBy(x => starts[x.Key]).ToList()
+                : plan.Ascending
+                    ? groups.OrderBy(x => x.Values[0]!.Value).ToList()
+                    : groups.OrderByDescending(x => x.Values[0]!.Value).ToList();
 
             var grandTotal = plan.Aggregate == Aggregate.Sum || plan.Aggregate == Aggregate.Count
                 ? Values(plan.Aggregate, rows, measures, table, ref skipped)
@@ -395,7 +513,14 @@ internal static class QueryEngine
                 text.AppendLine($"{lead.Key}: {ValuesText(measures, lead.Values, decimals)}{leadShare}").AppendLine();
             }
 
-            text.AppendLine($"# {what}{filterText} by {table.Names[split]}");
+            var by = plan.Period switch
+            {
+                Period.Day => "day",
+                Period.Week => "week",
+                Period.Month => "month",
+                _ => table.Names[split],
+            };
+            text.AppendLine($"# {what}{filterText} by {by}");
             foreach (var x in shown)
             {
                 var share = grandTotal?[0] is double all && all != 0 ? $"  ({x.Values[0]!.Value / all:P0})" : string.Empty;
@@ -422,7 +547,7 @@ internal static class QueryEngine
                 text.AppendLine().AppendLine($"Best: {best.Key} · Weakest: {worst.Key} · Gap: {Format(gap, decimals.Length > 0 && decimals[0])}");
             }
 
-            if (shown.Count > 0 && firstColumn is int fc)
+            if (shown.Count > 0 && firstColumn is int fc && plan.Period == null)
             {
                 var example = Formula(plan, table, fc, (split, shown[0].Key));
                 if (example != null)
@@ -455,7 +580,7 @@ internal static class QueryEngine
             }
         }
 
-        if (plan.Filters.Count > 0)
+        if (plan.Filters.Count > 0 || plan.Dates != null)
         {
             text.AppendLine($"> {rows.Count} matching rows");
         }
@@ -589,11 +714,18 @@ internal static class QueryEngine
 
     // ───────────────────────────── explaining ─────────────────────────────
 
-    private static string FilterText(QueryPlan plan, Table table) =>
-        plan.Filters.Count == 0
-            ? string.Empty
-            : " for " + string.Join(" and ", plan.Filters.Select(f =>
-                string.Join(" or ", f.Values) + (plan.Filters.Count > 1 ? $" ({table.Names[f.Column]})" : string.Empty)));
+    private static string FilterText(QueryPlan plan, Table table)
+    {
+        var parts = plan.Filters.Select(f =>
+            string.Join(" or ", f.Values) + (plan.Filters.Count > 1 ? $" ({table.Names[f.Column]})" : string.Empty)).ToList();
+        var text = parts.Count == 0 ? string.Empty : " for " + string.Join(" and ", parts);
+        if (plan.Dates != null)
+        {
+            text += (parts.Count == 0 ? " for " : ", ") + plan.Dates.Label;
+        }
+
+        return text;
+    }
 
     private static string JoinNames(List<Measure> measures)
     {
@@ -663,9 +795,20 @@ internal static class QueryEngine
             conditions.Add(g);
         }
 
-        var criteria = string.Join(",", conditions.Select(x => $"{table.RangeOf(x.Column)},\"{x.Value.Replace("\"", "\"\"")}\""));
+        var criteriaParts = conditions.Select(x => $"{table.RangeOf(x.Column)},\"{x.Value.Replace("\"", "\"\"")}\"").ToList();
+        if (plan.Dates != null)
+        {
+            if (table.DateColumn is not int dc || !table.HasRealDates(dc))
+            {
+                return null;   // dates typed as text: Excel can't compare them in SUMIFS
+            }
 
-        if (conditions.Count == 0)
+            criteriaParts.Add(DateWords.Criteria(table.RangeOf(dc), plan.Dates));
+        }
+
+        var criteria = string.Join(",", criteriaParts);
+
+        if (criteriaParts.Count == 0)
         {
             if (measure < 0)
             {

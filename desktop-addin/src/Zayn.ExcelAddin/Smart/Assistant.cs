@@ -64,8 +64,16 @@ internal static class Assistant
         string text;
         if (result.Plan != null)
         {
-            text = QueryEngine.Answer(result.Plan, job.Table, result.Intro);
-            _lastPlan = result.Plan;
+            // The AI plans the calculation; dates in the question ("this week") are read here,
+            // the same way as for every other question, so both paths agree on what a date means.
+            var plan = result.Plan;
+            if (plan.Dates == null && job.Table.DateColumn != null)
+            {
+                plan = plan with { Dates = DateWords.Find(job.Question) };
+            }
+
+            text = QueryEngine.Answer(plan, job.Table, result.Intro);
+            _lastPlan = plan;
             _lastSheet = job.Sheet;
         }
         else

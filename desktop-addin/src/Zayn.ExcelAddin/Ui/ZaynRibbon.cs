@@ -51,6 +51,7 @@ public sealed class ZaynRibbon : ExcelRibbon
             <menuSeparator id='helpSep1' />
             <button id='protectCells' label='Protect selected cells…' onAction='OnProtectCells' />
             <button id='workbookInfo' label='About this workbook' onAction='OnWorkbookInfo' />
+            <button id='checkRecords' label='Check Zayn&apos;s records' onAction='OnCheckRecords' />
             <menuSeparator id='helpSep2' />
             <button id='openLogs' label='Open logs (for support)' onAction='OnOpenLogs' />
           </menu>
@@ -224,6 +225,13 @@ public sealed class ZaynRibbon : ExcelRibbon
                 ? "Named ranges: none"
                 : $"Named ranges ({s.NamedRanges.Count}): {string.Join(", ", s.NamedRanges)}");
         return text.ToString();
+    }
+
+    /// <summary>Checks every signature in the journal: are Zayn's records complete and untouched?</summary>
+    public void OnCheckRecords(IRibbonControl control)
+    {
+        Log.Info("Ribbon: Check records clicked");
+        Show(Evidence.Journal.Describe());
     }
 
     /// <summary>Called by Excel when "Open logs" is clicked.</summary>

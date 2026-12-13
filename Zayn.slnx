@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/desktop-addin/">
     <Project Path="desktop-addin/src/Zayn.ExcelAddin/Zayn.ExcelAddin.csproj" />
+    <Project Path="desktop-addin/tests/Zayn.ExcelAddin.Tests/Zayn.ExcelAddin.Tests.csproj" />
   </Folder>
 </Solution>

@@ -31,6 +31,18 @@ public enum FindingKind
 
     /// <summary>A sheet that existed when the workbook opened is gone.</summary>
     SheetRemoved,
+
+    /// <summary>The file was changed while Zayn wasn't watching (another PC, phone, add-in off…).</summary>
+    ChangedOutside,
+
+    /// <summary>A sheet disappeared while Zayn wasn't watching.</summary>
+    SheetRemovedOutside,
+
+    /// <summary>Excel ended without Zayn closing the session (crash, power cut, killed in Task Manager).</summary>
+    ClosedAbnormally,
+
+    /// <summary>Zayn's own record of this file was edited: someone tried to hide an outside change.</summary>
+    RecordTampered,
 }
 
 public enum ReportLevel
@@ -82,6 +94,13 @@ public sealed record Finding(
         FindingKind.BulkChange => $"{Sheet}!{Address}: {After}",
         FindingKind.RowsOrColumns => $"{Sheet}!{Address}: rows/columns inserted or deleted",
         FindingKind.SheetRemoved => $"Sheet \"{Sheet}\" was deleted",
+        FindingKind.ChangedOutside when After.Length == 0 => $"{What}: {Before} → (deleted) while Zayn wasn't watching",
+        FindingKind.ChangedOutside when Before.Length == 0 => $"{What}: {After} added while Zayn wasn't watching",
+        FindingKind.ChangedOutside => $"{What}: {Before} → {After}{PercentText()} while Zayn wasn't watching",
+        FindingKind.SheetRemovedOutside => $"Sheet \"{Sheet}\" was deleted while Zayn wasn't watching",
+        FindingKind.ClosedAbnormally => "Excel closed without Zayn (crash, power cut, or forced closed in Task Manager). " +
+                                        "Zayn rebuilt this report from its journal.",
+        FindingKind.RecordTampered => $"Zayn's record of this file was edited: {After}",
         _ => $"{What}: {Before} → {After}",
     };
 

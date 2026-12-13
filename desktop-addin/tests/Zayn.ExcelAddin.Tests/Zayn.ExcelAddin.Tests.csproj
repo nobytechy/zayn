@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Automated tests for Zayn's logic: questions → exact numbers, dates, spelling, the evidence
+    journal, crash recovery. None of them needs Excel, so they run in seconds:
+
+        dotnet test            (from the repo folder)
+
+    Run them before every commit. A red test means something that used to work is broken.
+  -->
+
+  <PropertyGroup>
+    <!-- Same framework as the add-in, so the tests run the exact code Excel loads. -->
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- xUnit v3 test projects are small programs that run their own tests. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Zayn.ExcelAddin.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- xUnit v3: the standard .NET test framework. The runner + Test SDK let `dotnet test` find the tests. -->
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+
+    <!-- The add-in's Excel-DNA library, needed at run time. (Just the library: the add-in's
+         .xll packing is kept out of this project, see PrivateAssets in the add-in's .csproj.) -->
+    <PackageReference Include="ExcelDna.Integration" Version="1.8.0" />
+
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Zayn.ExcelAddin\Zayn.ExcelAddin.csproj" />
+  </ItemGroup>
+
+</Project>

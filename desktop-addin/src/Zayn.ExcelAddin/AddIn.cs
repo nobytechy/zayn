@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using ExcelDna.Integration;
 using Zayn.ExcelAddin.Activity;
 using Zayn.ExcelAddin.Diagnostics;
+using Zayn.ExcelAddin.Evidence;
 using Zayn.ExcelAddin.Watching;
 
 namespace Zayn.ExcelAddin;
@@ -70,11 +71,26 @@ public sealed class AddIn : IExcelAddIn
             Log.Error("Stopping the watcher failed", ex);
         }
 
+        Journal.Stop();   // after FinishAll, so every session-end is already written
+
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
     }
 
     private static void StartWatcher()
     {
+#if DEBUG
+        // Developer view only. Real clerks never see reports (owner-only, decided 2026-12-13):
+        // showing them what's detected would teach them how to avoid it.
+        // Subscribed first, so reports rebuilt by recovery below are shown too.
+        ActivityTracker.Reported += report =>
+            MessageBox.Show(report.ToText(), "Zayn report (developer view)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+#endif
+
+        // Order matters: the journal first (everything after writes to it), then finish any
+        // sessions an earlier Excel left open, then start following today's workbooks.
+        Journal.Start();
+        Recovery.Run();
+
         // Independent starts: one failing must not stop the other.
         try
         {
@@ -94,12 +110,6 @@ public sealed class AddIn : IExcelAddIn
             Log.Error("Activity tracking failed to start", ex);
         }
 
-#if DEBUG
-        // Developer view only. Real clerks never see reports (owner-only, decided 2026-12-13):
-        // showing them what's detected would teach them how to avoid it.
-        ActivityTracker.Reported += report =>
-            MessageBox.Show(report.ToText(), "Zayn report (developer view)", MessageBoxButtons.OK, MessageBoxIcon.Information);
-#endif
     }
 
     /// <summary>

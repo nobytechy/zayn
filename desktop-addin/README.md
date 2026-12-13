@@ -20,6 +20,17 @@ two add-in files, one per Excel bitness:
 
 Check your Excel: File → Account → About Excel.
 
+## Test
+
+```
+dotnet test Zayn.slnx
+```
+
+Runs 110+ checks of Zayn's logic in a few seconds, without Excel: questions → exact totals,
+dates, spelling, edits that must ask first, and attacks on the evidence journal (edited lines,
+deleted lines, a crash mid-write). Run before every commit; a failing test means something
+that used to work is broken. Add a test whenever you fix a bug, so it can't come back.
+
 ## Run in Excel (development)
 
 1. Close Excel completely.
@@ -43,6 +54,7 @@ Rebuilding while Excel has the add-in loaded fails ("file in use"). Close Excel 
 
 ```
 desktop-addin/
+├─ tests/Zayn.ExcelAddin.Tests/   automated tests (xUnit v3): `dotnet test`
 └─ src/Zayn.ExcelAddin/
    ├─ Zayn.ExcelAddin.csproj   project: framework, packages, version
    ├─ AddIn.cs                 lifecycle: AutoOpen / AutoClose, safety nets
@@ -56,7 +68,13 @@ desktop-addin/
    │  └─ CellText.cs           culture-independent text for values and addresses
    ├─ Activity/
    │  ├─ ActivityTracker.cs    follows every workbook open → close (ADR 0003)
+   │  ├─ ChangeClassifier.cs   judges changes → findings + risk (live and recovered alike)
+   │  ├─ FileSnapshots.cs      file fingerprints: "changed while Zayn wasn't watching" (ADR 0004)
+   │  ├─ Recovery.cs           rebuilds reports of sessions an earlier Excel never closed
    │  └─ SessionReport.cs      findings, risk levels, plain-language report
+   ├─ Evidence/
+   │  ├─ JournalStore.cs       append-only, HMAC-chained journal on disk (ADR 0004)
+   │  └─ Journal.cs            start/verify/write; DPAPI key; registry head copy
    ├─ Smart/
    │  ├─ Assistant.cs          routes chat messages to skills (AI brain next)
    │  ├─ ColumnProfiler.cs     what each column means; what kind of sheet this is
@@ -65,7 +83,8 @@ desktop-addin/
    │  ├─ SheetEditor.cs        the ONLY writer: preview, confirm, undo, attribution
    │  ├─ SheetLanguage.cs      the sheet's own words: column names + values → meaning
    │  ├─ Fuzzy.cs              typo tolerance (edit distance): Masasa → Msasa
-   │  └─ BrainClient.cs        asks the backend's AI for a plan (background thread)
+   │  ├─ DateWords.cs          "this week", "November", 13/12/2026 (day first), per day/week/month
+   │  ├─ BrainClient.cs        asks the backend's AI for a plan (background thread)
    │  ├─ SheetReader.cs        active sheet → Grid (3 bulk COM reads, shared by skills)
    │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)

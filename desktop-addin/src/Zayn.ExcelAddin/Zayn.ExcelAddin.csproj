@@ -24,7 +24,7 @@
     <AssemblyName>Zayn.ExcelAddin</AssemblyName>
 
     <!-- Our product version. Bump on every release (semantic versioning: MAJOR.MINOR.PATCH). -->
-    <Version>0.15.0</Version>
+    <Version>0.16.0</Version>
     <Company>Zayn</Company>
     <Product>Zayn for Excel</Product>
   </PropertyGroup>
@@ -32,7 +32,9 @@
   <ItemGroup>
     <!-- Excel-DNA: the bridge that lets Excel load a .NET library as a native add-in (.xll).
          Pinned to an exact version so every build is reproducible. -->
-    <PackageReference Include="ExcelDna.AddIn" Version="1.8.0" />
+    <!-- PrivateAssets: projects that reference this one (the tests) don't inherit Excel-DNA's
+         .xll packing step. -->
+    <PackageReference Include="ExcelDna.AddIn" Version="1.8.0" PrivateAssets="all" />
 
     <!-- Lets the .NET 10 SDK compile for .NET Framework 4.8 without installing the
          separate Developer Pack. Build-time only; never shipped to clients. -->
@@ -47,6 +49,13 @@
     <Reference Include="Microsoft.VisualBasic" /> <!-- InputBox: a simple one-question dialog -->
     <Reference Include="System.Net.Http" />       <!-- HttpClient: talking to the Zayn backend -->
     <Reference Include="System.Web.Extensions" /> <!-- JavaScriptSerializer: JSON without extra DLLs -->
+    <Reference Include="System.Security" />       <!-- DPAPI: encrypts the journal key and file fingerprints -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The test project may use Zayn's internal classes (the "internal" keyword hides them from
+         everyone else). Lets us test the real logic without making it public. -->
+    <InternalsVisibleTo Include="Zayn.ExcelAddin.Tests" />
   </ItemGroup>
 
   <ItemGroup>

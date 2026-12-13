@@ -59,12 +59,13 @@ Two levels of coverage:
 |---|---|---|---|
 | 4.1 | Delete or shrink a `ZAYN_` name (Name Manager) | **WatchDefinition** record: before/after definition | ✅ step 6 |
 | 4.2 | Macro sets `Application.EnableEvents = False`, then edits | Live events stop, but reconciliation finds **Unreported** changes and records the **Events enabled** setting | ✅ step 6 |
-| 4.3 | Edit the file with Zayn not loaded (disable add-in, another PC, Excel on phone, LibreOffice, Python) | Workbook fingerprint compared on next open → "changed while unmonitored" | 🔜 step 7 |
-| 4.4 | Delete or edit Zayn's local journal | Hash chain + server's last-known sequence → gap / rewrite detected | 🔜 steps 7–8 |
+| 4.3 | Edit the file with Zayn not loaded (disable add-in, another PC, Excel on phone, LibreOffice, Python) | File SHA-256 + cell snapshot compared on next open → every changed cell "while Zayn wasn't watching" | ✅ journal (files Zayn saw close on this PC) |
+| 4.4 | Delete or edit Zayn's local journal | HMAC chain (key DPAPI-protected) + registry head copy → edit, deletion, truncation detected; damaged files kept; cloud head copy in step 8 | ✅ local · 🔜 cloud anchor |
 | 4.5 | Change the PC clock | Monotonic sequence numbers + server receive time | 🔜 steps 7–8 |
+| 4.11 | Edit Zayn's saved fingerprint of a file to hide an outside change | Encrypted (DPAPI): any edit makes it unreadable → "Zayn's record of this file was edited" (Alert) | ✅ journal |
 | 4.6 | Stay offline to delay reporting | Records wait in the journal; dashboard flags "not synced for N days" | 🔜 step 8 |
-| 4.7 | Uninstall / disable Zayn, or kill Excel | Daily heartbeat missing; `starting` without `stopping` in log | 🔜 step 8 |
-| 4.10 | Close Excel itself straight after editing | Session may not be reported until session state is journaled | 🔜 step 7 |
+| 4.7 | Uninstall / disable Zayn, or kill Excel | Kill Excel: report rebuilt from the journal at next start ("closed abnormally"). Disable/uninstall: heartbeat missing on dashboard | ✅ kill · 🔜 heartbeat step 8 |
+| 4.10 | Close Excel itself straight after editing | Every edit is journaled as it happens; the report is finished on close or rebuilt at next start | ✅ journal |
 | 4.8 | Edit between two reconciliation scans, then change it back | Live events still catch both edits; only an events-off macro that restores within 2 min escapes | 🟡 shorter scan interval for high-risk clients |
 | 4.9 | Save As a new file and abandon the watched one | New file has the same `ZAYN_` names → watched; dashboard sees the original go quiet | 🟡 step 7 workbook ID |
 
@@ -72,7 +73,7 @@ Two levels of coverage:
 
 | # | Manipulation | Mitigation | Status |
 |---|---|---|---|
-| 5.1 | Replace the whole file with an older copy | Fingerprint mismatch vs last synced state | 🔜 step 7–8 |
+| 5.1 | Replace the whole file with an older copy | Fingerprint mismatch on next open → every rolled-back cell listed | ✅ journal · 🔜 cross-PC in step 8 |
 | 5.2 | Shared login: can't tell which person edited | Zayn records Windows user + PC; recommend one login per person | ⛔ advise client |
 | 5.3 | Fraud in a system that feeds Excel (POS, bank export) | Out of scope for the add-in; future Zayn ERP/POS | ⛔ roadmap |
 | 5.4 | Over 20,000 watched cells per workbook | Cap recorded as a Setting change; advise narrower ranges | 🟡 |

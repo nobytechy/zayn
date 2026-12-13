@@ -56,7 +56,7 @@ internal static class SheetLanguage
     }
 
     // Words too common to identify a row on their own ("for", "the", "total"...).
-    private static readonly HashSet<string> CommonWords = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> CommonWords = new HashSet<string>(StringComparer.Ordinal)
     {
         "the", "and", "for", "all", "any", "with", "from", "this", "that", "what", "about", "change", "set",
         "make", "update", "total", "sum", "show", "give", "how", "many", "much", "per", "each", "only", "now",
@@ -64,7 +64,7 @@ internal static class SheetLanguage
         "what", "which", "where", "when", "much", "give", "breakdown", "check", "sheet", "rows", "column",
         "best", "worst", "highest", "lowest", "average", "count", "number", "numbers", "performing",
         "doing", "well", "badly", "good", "profit", "today", "week", "month", "year", "them", "they", "there",
-    };
+    }.Concat(DateWords.Words).ToHashSet(StringComparer.Ordinal);   // date words are never data or typos
 
     /// <summary>
     /// Values the text names, as filters: "msasa" → Branch = Msasa. Longer values first, so

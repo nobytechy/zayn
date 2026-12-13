@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using ExcelDna.Integration;
 using Zayn.ExcelAddin.Diagnostics;
+using Zayn.ExcelAddin.Evidence;
 using Zayn.ExcelAddin.Excel;
 
 namespace Zayn.ExcelAddin.Activity;
@@ -26,6 +27,11 @@ namespace Zayn.ExcelAddin.Activity;
 ///
 /// Sessions are keyed by the workbook window's handle, which survives "Save As" (a file
 /// name doesn't). Everything runs on Excel's main thread.
+///
+/// Evidence (docs/decisions/0004): every edit is ALSO written to the journal the moment it
+/// happens, so a report can be rebuilt even if Excel is killed before the workbook closes. And
+/// when a workbook closes, its contents are fingerprinted, so the next time it opens Zayn can
+/// list what changed while it wasn't watching.
 /// </remarks>
 internal static class ActivityTracker
 {
@@ -34,21 +40,12 @@ internal static class ActivityTracker
     private const int MaxFindingsInReport = 50;
     private const int ExcelRows = 1_048_576;
     private const int ExcelColumns = 16_384;
-    private const int WorkdayStartHour = 6;
-    private const int WorkdayEndHour = 20;
-
-    // Column headers containing these words get extra weight: changes there move money.
-    private static readonly string[] MoneyWords =
-    {
-        "salary", "salaries", "pay", "wage", "net", "gross", "cash", "amount", "total", "balance",
-        "price", "cost", "rate", "bank", "account", "deduction", "allowance", "bonus", "commission",
-        "payment", "paid", "owed", "debt", "loan", "stock", "qty", "quantity", "value", "sales",
-        "revenue", "expense", "float", "till", "banked", "variance",
-    };
+    private const int MaxOutsideFindings = 200;
+    private const int MaxJournalText = 500;
 
     private static readonly Dictionary<long, Session> Sessions = new();
 
-    /// <summary>Raised once per finished workbook session. Step 7's journal subscribes to this.</summary>
+    /// <summary>Raised once per finished workbook session (live or rebuilt after a crash).</summary>
     public static event Action<SessionReport>? Reported;
 
     // ───────────────────────────── lifecycle ─────────────────────────────
@@ -146,6 +143,7 @@ internal static class ActivityTracker
                 session.Baselines[sheetName] = baseline;
             }
 
+            var journal = new List<IDictionary<string, object?>>();
             var areas = com.Track(target.Areas);
             int areaCount = areas.Count;
             for (var a = 1; a <= areaCount; a++)
@@ -162,8 +160,9 @@ internal static class ActivityTracker
                 if (rowCount >= ExcelRows || columnCount >= ExcelColumns)
                 {
                     // Whole rows/columns inserted or deleted: every address below/right moved.
-                    session.Structural.Add(new Finding(FindingKind.RowsOrColumns, sheetName, address,
+                    AddStructural(session, journal, new Finding(FindingKind.RowsOrColumns, sheetName, address,
                         string.Empty, string.Empty, string.Empty, string.Empty, 3));
+                    session.Restructured.Add(sheetName);
                     baseline = CaptureSheet(com, sheetObject) ?? baseline;
                     session.Baselines[sheetName] = baseline;
                     continue;
@@ -175,7 +174,7 @@ internal static class ActivityTracker
                     var existing = baseline.Cells.Keys.Count(k => Inside(k, firstRow, firstColumn, rowCount, columnCount));
                     if (existing > 0)
                     {
-                        session.Structural.Add(new Finding(FindingKind.BulkChange, sheetName, address,
+                        AddStructural(session, journal, new Finding(FindingKind.BulkChange, sheetName, address,
                             string.Empty, string.Empty, string.Empty,
                             $"{existing} existing cells overwritten or cleared at once", 4));
                     }
@@ -187,8 +186,10 @@ internal static class ActivityTracker
                 // Lambdas capture variables, so give them non-nullable copies the compiler can trust.
                 Session current = session;
                 var currentBaseline = baseline;
-                ReadGrid((object)area, (r, c, now) => Record(current, currentBaseline, sheetName, r, c, now));
+                ReadGrid((object)area, (r, c, now) => Record(current, currentBaseline, sheetName, r, c, now, journal));
             }
+
+            Journal.Write(journal);   // one disk write per change event, however many cells
         }
         catch (Exception ex)
         {
@@ -239,21 +240,9 @@ internal static class ActivityTracker
 
     // ───────────────────────────── sessions ─────────────────────────────
 
-    private sealed record Cell(string Value, string Formula)
-    {
-        public static readonly Cell Blank = new(string.Empty, string.Empty);
-
-        public bool IsBlank => Value.Length == 0 && Formula.Length == 0;
-
-        public bool IsFormula => Formula.StartsWith("=", StringComparison.Ordinal);
-
-        /// <summary>What a person would recognise: the formula for formula cells, else the value.</summary>
-        public string Shown => IsFormula ? Formula : Value;
-    }
-
     private sealed class Baseline
     {
-        public Dictionary<long, Cell> Cells { get; } = new();   // non-blank cells only
+        public Dictionary<long, CellState> Cells { get; } = new();   // non-blank cells only
 
         public int FirstRow { get; set; } = 1;
 
@@ -264,12 +253,14 @@ internal static class ActivityTracker
 
     private sealed class CellHistory
     {
-        public CellHistory(string sheet, int row, int column, Cell initial)
+        public CellHistory(string sheet, int row, int column, CellState initial, string header, string rowLabel)
         {
             Sheet = sheet;
             Row = row;
             Column = column;
             Initial = initial;
+            Header = header;
+            RowLabel = rowLabel;
         }
 
         public string Sheet { get; }
@@ -278,14 +269,40 @@ internal static class ActivityTracker
 
         public int Column { get; }
 
-        public Cell Initial { get; }
+        public CellState Initial { get; }
 
-        public List<Cell> Values { get; } = new();
+        /// <summary>Column header and row label, read from the sheet as it was when opened.</summary>
+        public string Header { get; }
+
+        public string RowLabel { get; }
+
+        public List<CellState> Values { get; } = new();
+
+        /// <summary>When each value was typed (UTC), to know which of them a save put on disk.</summary>
+        public List<DateTime> Times { get; } = new();
 
         /// <summary>At least one change to this cell was written by Zayn (the user asked in the chat).</summary>
         public bool ViaZayn { get; set; }
 
-        public Cell Last => Values.Count > 0 ? Values[Values.Count - 1] : Initial;
+        public CellState Last => Values.Count > 0 ? Values[Values.Count - 1] : Initial;
+
+        /// <summary>The value the file on disk holds, given when it was last written.</summary>
+        public CellState OnDiskAt(DateTime? fileTimeUtc)
+        {
+            var onDisk = Initial;
+            for (var i = 0; i < Values.Count && fileTimeUtc != null; i++)
+            {
+                if (Times[i] <= fileTimeUtc)
+                {
+                    onDisk = Values[i];
+                }
+            }
+
+            return onDisk;
+        }
+
+        public CellStory ToStory() =>
+            new(Sheet, CellText.Address(Row, Column), Header, RowLabel, Initial, Values, ViaZayn);
     }
 
     private sealed class Session
@@ -293,6 +310,9 @@ internal static class ActivityTracker
         public Session(long key) => Key = key;
 
         public long Key { get; }
+
+        /// <summary>Ties this session's journal entries together.</summary>
+        public string Id { get; } = Guid.NewGuid().ToString("N");
 
         public string Name { get; set; } = string.Empty;
 
@@ -313,6 +333,12 @@ internal static class ActivityTracker
         public HashSet<string> CurrentSheets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         public int Untracked { get; set; }
+
+        /// <summary>Sheets whose rows/columns moved this session: their fingerprint can't be trusted.</summary>
+        public HashSet<string> Restructured { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The fingerprint from the last time this file closed (sheets not seen now are carried over).</summary>
+        public FileSnapshot? Previous { get; set; }
     }
 
     private static void SeeWorkbook(ComScope com, object workbook)
@@ -391,8 +417,136 @@ internal static class ActivityTracker
 
         Sessions[key] = session;
         Log.Debug("Activity: session started");
+        Journal.Write(Journal.Entry("session-start",
+            ("session", session.Id),
+            ("workbook", session.Name),
+            ("path", session.FullPath),
+            ("user", Environment.UserName),
+            ("machine", Environment.MachineName),
+            ("pid", Journal.ProcessId),
+            ("pstart", Journal.ProcessStarted)));
+
+        try
+        {
+            CheckOutsideChanges(com, workbook, session);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Activity: outside-change check failed", ex);
+        }
+
         return session;
     }
+
+    /// <summary>
+    /// Was this file changed since Zayn last saw it close? If so, list every cell that differs.
+    /// Runs as the workbook opens, before anyone can type.
+    /// </summary>
+    private static void CheckOutsideChanges(ComScope com, object workbook, Session session)
+    {
+        if (!FileSnapshots.IsLocalFile(session.FullPath))
+        {
+            return;
+        }
+
+        var path = session.FullPath!;
+        var (previous, tampered) = FileSnapshots.Load(path);
+        var journal = new List<IDictionary<string, object?>>();
+        if (tampered)
+        {
+            AddStructural(session, journal, new Finding(FindingKind.RecordTampered, session.Name, string.Empty, string.Empty,
+                string.Empty, string.Empty, "it could not be read, so outside changes can't be checked", 5));
+            Journal.Write(journal);
+            return;
+        }
+
+        session.Previous = previous;
+        if (previous == null || FileSnapshots.HashFile(path) is not string hash || hash == previous.FileHash)
+        {
+            return;   // first time Zayn sees this file, can't read it, or unchanged: nothing to compare
+        }
+
+        dynamic wb = workbook;
+        var sheets = com.Track(wb.Worksheets);
+        var outside = new List<Finding>();
+        foreach (var stored in previous.Sheets)
+        {
+            if (!session.CurrentSheets.Contains(stored.Key))
+            {
+                outside.Add(new Finding(FindingKind.SheetRemovedOutside, stored.Key, string.Empty, string.Empty,
+                    string.Empty, string.Empty, string.Empty, 5));
+                continue;
+            }
+
+            var baseline = CaptureSheet(com, (object)com.Track(sheets.Item(stored.Key)));
+            if (baseline == null || baseline.TooLarge)
+            {
+                continue;
+            }
+
+            session.Baselines[stored.Key] = baseline;
+            var positions = new HashSet<long>(baseline.Cells.Keys);
+            foreach (var cellKey in stored.Value.Keys)
+            {
+                var (r, c) = FileSnapshot.Parse(cellKey);
+                positions.Add(Position(r, c));
+            }
+
+            foreach (var position in positions.OrderBy(p => p))
+            {
+                var row = (int)(position / ExcelColumns);
+                var column = (int)(position % ExcelColumns);
+                var before = stored.Value.TryGetValue(FileSnapshot.Key(row, column), out var was) ? was : string.Empty;
+                var after = baseline.Cells.TryGetValue(position, out var now) ? now.Shown : string.Empty;
+                if (before == after)
+                {
+                    continue;
+                }
+
+                var (header, rowLabel) = Context(baseline, row, column);
+                outside.Add(new Finding(FindingKind.ChangedOutside, stored.Key, CellText.Address(row, column), header, rowLabel,
+                    before, after, ChangeClassifier.Weigh(FindingKind.ChangedOutside, header, before, after, 4)));
+            }
+        }
+
+        if (outside.Count == 0)
+        {
+            return;   // re-saved with the same contents (e.g. opened and saved elsewhere)
+        }
+
+        Log.Info($"Activity: {outside.Count} changes made outside Zayn");
+        foreach (var finding in outside.OrderByDescending(f => f.Risk).Take(MaxOutsideFindings))
+        {
+            AddStructural(session, journal, finding);
+        }
+
+        if (outside.Count > MaxOutsideFindings)
+        {
+            AddStructural(session, journal, new Finding(FindingKind.BulkChange, session.Name, string.Empty, string.Empty,
+                string.Empty, string.Empty, $"{outside.Count - MaxOutsideFindings} more cells changed while Zayn wasn't watching", 4));
+        }
+
+        Journal.Write(journal);
+    }
+
+    /// <summary>A finding that isn't about one cell's history: kept for the report AND journaled now.</summary>
+    private static void AddStructural(Session session, List<IDictionary<string, object?>> journal, Finding finding)
+    {
+        session.Structural.Add(finding);
+        journal.Add(FindingEntry(session.Id, finding));
+    }
+
+    internal static Dictionary<string, object?> FindingEntry(string sessionId, Finding f) =>
+        Journal.Entry("finding",
+            ("session", sessionId),
+            ("kind", f.Kind.ToString()),
+            ("sheet", f.Sheet),
+            ("cell", f.Address),
+            ("header", f.Header),
+            ("label", f.RowLabel),
+            ("from", Clip(f.Before)),
+            ("to", Clip(f.After)),
+            ("risk", f.Risk));
 
     private static void RefreshSheetNames(ComScope com, object workbook, Session session)
     {
@@ -409,9 +563,11 @@ internal static class ActivityTracker
         session.CurrentSheets = names;
     }
 
-    private static void Record(Session session, Baseline baseline, string sheet, int row, int column, Cell now)
+    private static void Record(Session session, Baseline baseline, string sheet, int row, int column, CellState now,
+        List<IDictionary<string, object?>> journal)
     {
         var key = sheet + "|" + Position(row, column).ToString(CultureInfo.InvariantCulture);
+        var first = false;
         if (!session.History.TryGetValue(key, out var history))
         {
             if (baseline.TooLarge)
@@ -420,19 +576,39 @@ internal static class ActivityTracker
                 return;
             }
 
-            var initial = baseline.Cells.TryGetValue(Position(row, column), out var known) ? known : Cell.Blank;
-            history = new CellHistory(sheet, row, column, initial);
+            var initial = baseline.Cells.TryGetValue(Position(row, column), out var known) ? known : CellState.Blank;
+            var (header, rowLabel) = Context(baseline, row, column);
+            history = new CellHistory(sheet, row, column, initial, header, rowLabel);
             session.History[key] = history;
+            first = true;
         }
 
-        if (history.Last != now)   // records compare by value
+        var before = history.Last;
+        if (before == now)   // records compare by value
         {
-            history.Values.Add(now);
-            if (Smart.SheetEditor.IsWriting)
-            {
-                history.ViaZayn = true;
-            }
+            return;
         }
+
+        history.Values.Add(now);
+        history.Times.Add(DateTime.UtcNow);
+        var viaZayn = Smart.SheetEditor.IsWriting;
+        if (viaZayn)
+        {
+            history.ViaZayn = true;
+        }
+
+        // Header and label only on a cell's first entry: recovery takes them from there.
+        journal.Add(Journal.Entry("edit",
+            ("session", session.Id),
+            ("sheet", sheet),
+            ("cell", CellText.Address(row, column)),
+            ("from", Clip(before.Shown)),
+            ("fromFormula", before.IsFormula ? true : null),
+            ("to", Clip(now.Shown)),
+            ("toFormula", now.IsFormula ? true : null),
+            ("header", first && history.Header.Length > 0 ? history.Header : null),
+            ("label", first && history.RowLabel.Length > 0 ? history.RowLabel : null),
+            ("viaZayn", viaZayn ? true : null)));
     }
 
     // ───────────────────────────── the report ─────────────────────────────
@@ -440,94 +616,58 @@ internal static class ActivityTracker
     private static void Finish(Session session)
     {
         var closedAt = DateTimeOffset.Now;
-        var findings = new List<Finding>(session.Structural);
-        int newEntries = 0, temporaryEntries = 0;
-
-        foreach (var h in session.History.Values)
-        {
-            var initial = h.Initial;
-            var final = h.Last;
-
-            if (initial.IsBlank)
-            {
-                // Filling an empty cell is ordinary data entry, never a finding.
-                if (!final.IsBlank)
-                {
-                    newEntries++;
-                }
-                else if (h.Values.Any(v => !v.IsBlank))
-                {
-                    temporaryEntries++;
-                }
-
-                continue;
-            }
-
-            if (final == initial)
-            {
-                var middle = h.Values.FirstOrDefault(v => v != initial);
-                if (middle != null)
-                {
-                    findings.Add(Make(session, h, FindingKind.ChangedBack, initial.Shown, middle.Shown, 5));
-                }
-
-                continue;
-            }
-
-            if (initial.IsFormula && !final.IsFormula && !final.IsBlank)
-            {
-                findings.Add(Make(session, h, FindingKind.FormulaOverwritten, initial.Formula, final.Value, 5));
-            }
-            else if (final.IsBlank)
-            {
-                findings.Add(Make(session, h, FindingKind.Cleared, initial.Shown, string.Empty, 2));
-            }
-            else if (initial.IsFormula && final.IsFormula)
-            {
-                findings.Add(Make(session, h, FindingKind.FormulaEdited, initial.Formula, final.Formula, 3));
-            }
-            else
-            {
-                findings.Add(Make(session, h, FindingKind.Modified, initial.Shown, final.Shown, 2));
-            }
-        }
-
+        var other = new List<Finding>(session.Structural);
         foreach (var removed in session.SheetsAtOpen.Where(s => !session.CurrentSheets.Contains(s)))
         {
-            findings.Add(new Finding(FindingKind.SheetRemoved, removed, string.Empty,
+            other.Add(new Finding(FindingKind.SheetRemoved, removed, string.Empty,
                 string.Empty, string.Empty, string.Empty, string.Empty, 4));
         }
 
-        if (OutsideWorkHours(session.OpenedAt) || OutsideWorkHours(closedAt))
-        {
-            findings = findings.Select(f => f with { Risk = f.Risk + 1 }).ToList();
-        }
+        var result = ChangeClassifier.Classify(session.History.Values.Select(h => h.ToStory()), other, session.OpenedAt, closedAt);
+        var saveStatus = SaveStatus(session);
+        SaveSnapshot(session);
 
-        var noActivity = findings.Count == 0 && newEntries == 0 && temporaryEntries == 0 && session.Untracked == 0;
+        var noActivity = result.Findings.Count == 0 && result.NewEntries == 0 && result.TemporaryEntries == 0 && session.Untracked == 0;
         if (noActivity)
         {
             Log.Debug("Activity: session closed with no edits (viewed only)");
+            Journal.Write(Journal.Entry("session-end", ("session", session.Id), ("viewedOnly", true)));
             return;
         }
 
-        var ordered = findings.OrderByDescending(f => f.Risk).ToList();
         var report = new SessionReport(
-            SessionReport.LevelFor(ordered),
+            SessionReport.LevelFor(result.Findings),
             session.Name,
             session.FullPath == null ? null : Path.GetDirectoryName(session.FullPath),
             session.OpenedAt,
             closedAt,
             Environment.UserName,
             Environment.MachineName,
-            SaveStatus(session),
-            newEntries,
-            temporaryEntries,
+            saveStatus,
+            result.NewEntries,
+            result.TemporaryEntries,
             session.Untracked,
-            ordered.Count,
-            ordered.Take(MaxFindingsInReport).ToList());
+            result.Findings.Count,
+            result.Findings.Take(MaxFindingsInReport).ToList());
 
+        Publish(report, session.Id, recovered: false);
+    }
+
+    /// <summary>Journals the end of a session and hands the report to subscribers.</summary>
+    internal static void Publish(SessionReport report, string sessionId, bool recovered)
+    {
         // Privacy rule: the log gets the shape of the report, never names or values.
-        Log.Info($"Session report: {report.Level}, {report.FindingsTotal} findings, {newEntries} new entries");
+        Log.Info($"Session report{(recovered ? " (rebuilt after crash)" : string.Empty)}: " +
+                 $"{report.Level}, {report.FindingsTotal} findings, {report.NewEntries} new entries");
+
+        Journal.Write(Journal.Entry("session-end",
+            ("session", sessionId),
+            ("recovered", recovered ? true : null),
+            ("level", report.Level.ToString()),
+            ("findings", report.FindingsTotal),
+            ("newEntries", report.NewEntries),
+            ("saveStatus", report.SaveStatus),
+            ("report", report.ToText())));
 
         try
         {
@@ -539,22 +679,72 @@ internal static class ActivityTracker
         }
     }
 
-    private static Finding Make(Session session, CellHistory h, FindingKind kind, string before, string after, int baseRisk)
+    /// <summary>
+    /// Fingerprints the file as it is on disk now, for the outside-change check next time.
+    /// Only what Zayn actually knows goes in: sheets it saw, with edits up to the last save.
+    /// </summary>
+    private static void SaveSnapshot(Session session)
     {
-        var (header, rowLabel) = Context(session, h);
-        var risk = baseRisk;
-
-        if (IsMoneyHeader(header))
+        if (!FileSnapshots.IsLocalFile(session.FullPath) || FileSnapshots.HashFile(session.FullPath!) is not string hash)
         {
-            risk += 2;
+            return;
         }
 
-        if (kind == FindingKind.Modified && Finding.PercentChange(before, after) is double pct && Math.Abs(pct) >= 20)
+        var fileTime = FileTime(session.FullPath);
+        var savedThisSession = fileTime != null && (session.FileTimeAtOpen == null || fileTime > session.FileTimeAtOpen);
+        var sheets = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+
+        // Sheets nobody looked at this session haven't changed: keep what we knew about them.
+        if (session.Previous != null)
         {
-            risk += 2;
+            foreach (var sheet in session.Previous.Sheets.Where(s => !session.Baselines.ContainsKey(s.Key)))
+            {
+                if (!savedThisSession || session.CurrentSheets.Contains(sheet.Key))
+                {
+                    sheets[sheet.Key] = sheet.Value;
+                }
+            }
         }
 
-        return new Finding(kind, h.Sheet, CellText.Address(h.Row, h.Column), header, rowLabel, before, after, risk, h.ViaZayn);
+        foreach (var pair in session.Baselines)
+        {
+            var name = pair.Key;
+            if (pair.Value.TooLarge || session.Restructured.Contains(name) ||
+                (savedThisSession && !session.CurrentSheets.Contains(name)))
+            {
+                continue;   // too big, rows moved (positions unreliable), or deleted and saved
+            }
+
+            var cells = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var cell in pair.Value.Cells)
+            {
+                cells[FileSnapshot.Key((int)(cell.Key / ExcelColumns), (int)(cell.Key % ExcelColumns))] = cell.Value.Shown;
+            }
+
+            foreach (var h in session.History.Values.Where(h => string.Equals(h.Sheet, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                var onDisk = h.OnDiskAt(savedThisSession ? fileTime : null);
+                var key = FileSnapshot.Key(h.Row, h.Column);
+                if (onDisk.IsBlank)
+                {
+                    cells.Remove(key);
+                }
+                else
+                {
+                    cells[key] = onDisk.Shown;
+                }
+            }
+
+            sheets[name] = cells;
+        }
+
+        if (FileSnapshots.CountCells(sheets) > FileSnapshots.MaxCells)
+        {
+            Log.Info("Activity: workbook too large to fingerprint cell by cell");
+            return;
+        }
+
+        FileSnapshots.Save(new FileSnapshot(session.FullPath!, hash, DateTimeOffset.Now, sheets));
     }
 
     /// <summary>
@@ -562,17 +752,17 @@ internal static class ActivityTracker
     /// report says "Net Pay for John Moyo" instead of "C14". Uses the baseline, i.e. the sheet
     /// as it was when opened, so a clerk can't relabel rows to disguise what they changed.
     /// </summary>
-    private static (string Header, string RowLabel) Context(Session session, CellHistory h)
+    private static (string Header, string RowLabel) Context(Baseline b, int row, int column)
     {
-        if (!session.Baselines.TryGetValue(h.Sheet, out var b) || b.TooLarge)
+        if (b.TooLarge)
         {
             return (string.Empty, string.Empty);
         }
 
         var header = string.Empty;
-        for (var row = b.FirstRow; row < h.Row && row <= b.FirstRow + 9; row++)
+        for (var r = b.FirstRow; r < row && r <= b.FirstRow + 9; r++)
         {
-            if (b.Cells.TryGetValue(Position(row, h.Column), out var cell) && IsLabel(cell))
+            if (b.Cells.TryGetValue(Position(r, column), out var cell) && IsLabel(cell))
             {
                 header = Shorten(cell.Value);
                 break;
@@ -580,9 +770,9 @@ internal static class ActivityTracker
         }
 
         var rowLabel = string.Empty;
-        for (var column = b.FirstColumn; column < h.Column && column <= b.FirstColumn + 5; column++)
+        for (var c = b.FirstColumn; c < column && c <= b.FirstColumn + 5; c++)
         {
-            if (b.Cells.TryGetValue(Position(h.Row, column), out var cell) && IsLabel(cell))
+            if (b.Cells.TryGetValue(Position(row, c), out var cell) && IsLabel(cell))
             {
                 rowLabel = Shorten(cell.Value);
                 break;
@@ -634,7 +824,7 @@ internal static class ActivityTracker
     }
 
     /// <summary>Reads a single-area range in one bulk call and visits every cell.</summary>
-    private static void ReadGrid(object rangeObject, Action<int, int, Cell> visit)
+    private static void ReadGrid(object rangeObject, Action<int, int, CellState> visit)
     {
         dynamic range = rangeObject;
         int firstRow = range.Row;
@@ -650,13 +840,13 @@ internal static class ActivityTracker
                 for (var c = columnBase; c <= v.GetUpperBound(1); c++)
                 {
                     visit(firstRow + r - rowBase, firstColumn + c - columnBase,
-                        new Cell(CellText.FromValue2(v[r, c]), CellText.FromValue2(f[r, c])));
+                        new CellState(CellText.FromValue2(v[r, c]), CellText.FromValue2(f[r, c])));
                 }
             }
         }
         else
         {
-            visit(firstRow, firstColumn, new Cell(CellText.FromValue2(values), CellText.FromValue2(formulas)));
+            visit(firstRow, firstColumn, new CellState(CellText.FromValue2(values), CellText.FromValue2(formulas)));
         }
     }
 
@@ -669,7 +859,7 @@ internal static class ActivityTracker
         return row >= firstRow && row < firstRow + rows && column >= firstColumn && column < firstColumn + columns;
     }
 
-    private static bool IsLabel(Cell cell) =>
+    private static bool IsLabel(CellState cell) =>
         !cell.IsFormula && cell.Value.Trim().Length > 0 &&
         !double.TryParse(cell.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
 
@@ -679,16 +869,11 @@ internal static class ActivityTracker
         return t.Length > 40 ? t.Substring(0, 40) + "…" : t;
     }
 
-    private static bool IsMoneyHeader(string header)
-    {
-        var h = header.ToLowerInvariant();
-        return h.Length > 0 && MoneyWords.Any(h.Contains);
-    }
+    /// <summary>Long values are cut in the journal: enough to recognise, not a copy of a whole note.</summary>
+    private static string Clip(string text) =>
+        text.Length > MaxJournalText ? text.Substring(0, MaxJournalText) + "…" : text;
 
-    private static bool OutsideWorkHours(DateTimeOffset time) =>
-        time.Hour < WorkdayStartHour || time.Hour >= WorkdayEndHour;
-
-    private static DateTime? FileTime(string? path)
+    internal static DateTime? FileTime(string? path)
     {
         try
         {
