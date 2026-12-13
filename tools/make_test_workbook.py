@@ -74,6 +74,8 @@ def start_here(wb):
         ("Phones", 'Ask: "undo"', "Numbers back exactly as before (including C4 as a number)"),
         ("Sales", 'Ask "breakdown for Msasa sales", then "what about Avondale?"', "Same breakdown for Avondale (local follow-up, instant)"),
         ("Sales", 'Then ask "now by branch" and "only beer"', "Follow-ups keep what you didn't change"),
+        ("Number slips", 'Ask: "check my sheet"', "Total E14 leaves out 3 rows; Sales = Qty × Price wrong in E10; decimal slip D5; different price D8; missing price D11; extra space A7"),
+        ("Number slips", 'Ask: "fix my sheet", reply yes, then undo', "Fixes the total, E10, D5, D11, A7. D8 (2.0) is left: say \"use the usual prices\" if it wasn't a discount"),
         ("Mistakes", 'Ask: "correct this sheet"', "Lists B4 (text → 12), D5 (typed 99 → =B5*C5), D6 (=B6*C5 → =B6*C6), D10; C8 and row 7 under 'These need you'. Reply yes, check, then undo"),
         ("Mistakes", 'Ask: "clear duplicate rows"', "Offers to empty row 7 (same as row 2) and waits for yes"),
         ("Salaries", 'Ask: "fix my sheet"', "Nothing to fix: the Total row's =SUM formulas are left alone"),
@@ -185,6 +187,33 @@ def cash(wb):
     ws["A8"].font = Font(bold=True)
 
 
+def number_slips(wb):
+    """One planted example of each 'numbers that don't add up' check (all TYPED, like many real sheets)."""
+    ws = wb.create_sheet("Number slips")
+    header(ws, ["Branch", "Product", "Qty", "Price", "Sales", "Notes (planted mistake)"], [12, 10, 6, 8, 9, 52])
+    rows = [
+        ["Msasa", "Beer", 10, 2.5, 25, ""],
+        ["CBD", "Beer", 4, 2.5, 10, ""],
+        ["Avondale", "Wine", 2, 8, 16, ""],
+        ["Msasa", "Beer", 6, 25, 150, "Price 25: decimal slip (Beer is 2.5)"],
+        ["CBD", "Wine", 3, 8, 24, ""],
+        ["Msasa ", "Beer", 8, 2.5, 20, "Branch has a trailing space"],
+        ["Avondale", "Beer", 12, 2.0, 24, "Beer at 2.0: a different price (discount?)"],
+        ["CBD", "Wine", 1, 8, 8, ""],
+        ["Msasa", "Wine", 5, 8, 50, "Sales should be 40 (5 x 8)"],
+        ["Avondale", "Beer", 4, None, 10, "Price missing (Beer is 2.5)"],
+        ["CBD", "Beer", 6, 2.5, 15, ""],
+        ["Msasa", "Wine", 2, 8, 16, ""],
+    ]
+    for r in rows:
+        ws.append(r)
+    last = len(rows) + 1
+    ws.append(["Total", "", f"=SUM(C2:C{last})", "", f"=SUM(E2:E{last - 3})", "Sales total leaves out the last 3 rows"])
+    ws.cell(row=last + 1, column=1).font = Font(bold=True)
+    for r in range(2, last + 2):
+        ws.cell(row=r, column=6).font = NOTE_FONT
+
+
 def main():
     wb = Workbook()
     start_here(wb)
@@ -193,6 +222,7 @@ def main():
     mistakes(wb)
     phones(wb)
     cash(wb)
+    number_slips(wb)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"Wrote {OUT}")

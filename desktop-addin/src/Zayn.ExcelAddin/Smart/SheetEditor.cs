@@ -11,7 +11,9 @@ namespace Zayn.ExcelAddin.Smart;
 /// <param name="AsText">Store as text (phone numbers: keep 263772123456, not 2.63772E+11).</param>
 /// <param name="IsR1C1">Value is a formula in R1C1 form ("=RC[-2]*RC[-1]"): the same formula as its neighbours.</param>
 /// <param name="Clear">Empty the cell (Value is ignored).</param>
-internal sealed record CellEdit(int Row, int Column, object Value, bool AsText = false, bool IsR1C1 = false, bool Clear = false);
+/// <param name="IsFormula">Value is an A1 formula in English ("=SUM(D2:D42)"), whatever Excel's language.</param>
+internal sealed record CellEdit(int Row, int Column, object Value, bool AsText = false, bool IsR1C1 = false, bool Clear = false,
+    bool IsFormula = false);
 
 /// <summary>A change prepared for the user to confirm ("yes") before anything is written.</summary>
 internal sealed record PendingChange(string Sheet, string Summary, IReadOnlyList<CellEdit> Edits);
@@ -76,6 +78,10 @@ internal static class SheetEditor
                 if (edit.Clear)
                 {
                     cell.ClearContents();
+                }
+                else if (edit.IsFormula)
+                {
+                    cell.Formula = Convert.ToString(edit.Value, CultureInfo.InvariantCulture);
                 }
                 else if (edit.IsR1C1)
                 {

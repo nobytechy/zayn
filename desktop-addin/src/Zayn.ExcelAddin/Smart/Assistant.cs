@@ -164,7 +164,15 @@ internal static class Assistant
         if (words.Overlaps(new[] { "duplicate", "duplicates", "duplicated" }) &&
             words.Overlaps(new[] { "clear", "remove", "delete", "empty" }))
         {
-            var (change, preview) = SheetFixer.PrepareClearDuplicates(data.Sheet, data.Grid);
+            var (change, preview) = SheetFixer.PrepareAction(data.Sheet, data.Grid, "clear duplicate rows");
+            SheetEditor.Pending = change;
+            return Say(preview);
+        }
+
+        // 3b'. "Use the usual prices": only on explicit request (a different price may be a real discount)
+        if (words.Overlaps(new[] { "usual", "normal", "standard" }) && words.Overlaps(new[] { "price", "prices" }))
+        {
+            var (change, preview) = SheetFixer.PrepareAction(data.Sheet, data.Grid, "use the usual prices");
             SheetEditor.Pending = change;
             return Say(preview);
         }

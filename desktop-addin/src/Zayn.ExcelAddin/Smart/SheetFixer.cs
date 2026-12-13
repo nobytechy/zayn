@@ -47,9 +47,11 @@ internal static class SheetFixer
         }
 
         var errorsFixed = errorCells.Where(fixed_.Contains).ToList();
+        // Issues still needing a person: no fix, or a decision; minus any whose cells all get fixed
+        // anyway (an error whose formula is restored, a missing price filled in).
         var manual = issues
             .Where(i => i.Fixes == null || i.NeedsDecision)
-            .Where(i => !(IsErrorIssue(i) && i.Cells.All(fixed_.Contains)))
+            .Where(i => i.NeedsDecision || !(i.Cells.Count == i.CellCount && i.Cells.All(fixed_.Contains)))
             .ToList();
 
         if (fixes.Count == 0 && manual.Count == 0)
@@ -93,25 +95,46 @@ internal static class SheetFixer
         return (change, text.ToString().TrimEnd());
     }
 
-    /// <summary>"Clear duplicate rows": empties rows that exactly copy an earlier row, after "yes".</summary>
-    public static (PendingChange? Change, string Message) PrepareClearDuplicates(string sheet, Grid g)
+    /// <summary>
+    /// Applies a fix that needed the owner's say-so: "clear duplicate rows", "use the usual prices".
+    /// Still previewed first, still waits for "yes".
+    /// </summary>
+    public static (PendingChange? Change, string Message) PrepareAction(string sheet, Grid g, string action)
     {
-        var duplicates = SheetChecker.Analyze(g).FirstOrDefault(i => i.NeedsDecision && i.Fixes != null);
-        if (duplicates == null)
+        var issues = SheetChecker.Analyze(g).Where(i => i.Action == action && i.Fixes != null).ToList();
+        if (issues.Count == 0)
         {
-            return (null, "✅ There are no duplicate rows on this sheet.");
+            return (null, action == "clear duplicate rows"
+                ? "✅ There are no duplicate rows on this sheet."
+                : "✅ Every item already has its usual price.");
         }
 
-        var rows = duplicates.Fixes!.GroupBy(f => f.Column).Select(x => $"{x.Key} ({x.First().Before})").ToList();
-        var text = new StringBuilder($"# I'll empty {Things(rows.Count, "duplicate row")}\n");
-        foreach (var row in rows.Take(MaxLinesShown))
+        var fixes = Unique(issues.SelectMany(i => i.Fixes!));
+        var text = new StringBuilder();
+        if (action == "clear duplicate rows")
         {
-            text.AppendLine("  " + row);
+            var rows = fixes.GroupBy(f => f.Column).Select(x => $"{x.Key} ({x.First().Before})").ToList();
+            text.AppendLine($"# I'll empty {Things(rows.Count, "duplicate row")}");
+            foreach (var row in rows.Take(MaxLinesShown))
+            {
+                text.AppendLine("  " + row);
+            }
+
+            text.AppendLine("> Only if each was really entered twice. Two identical sales are possible.");
+        }
+        else
+        {
+            text.AppendLine($"# I'll set {Things(fixes.Count, "price")} to the usual price");
+            foreach (var f in fixes.Take(MaxLinesShown))
+            {
+                text.AppendLine($"  {f.Column} {f.Address}: {f.Before} → {f.After}");
+            }
+
+            text.AppendLine("> Only if these weren't real discounts.");
         }
 
-        text.AppendLine("> Only if each was really entered twice. Two identical sales are possible.")
-            .Append("> Reply \"yes\" to empty them. You can say \"undo\" afterwards.");
-        return (new PendingChange(sheet, $"Clear {Things(rows.Count, "duplicate row")}", duplicates.Fixes!.Select(f => f.Edit).ToList()), text.ToString());
+        text.Append("> Reply \"yes\" to go ahead. You can say \"undo\" afterwards.");
+        return (new PendingChange(sheet, action, fixes.Select(f => f.Edit).ToList()), text.ToString());
     }
 
     /// <summary>How many of the issues found Zayn can fix: used to offer "fix my sheet" after a check.</summary>
@@ -138,9 +161,14 @@ internal static class SheetFixer
             return $"{where}: only you know the right value. Type it in, or say \"change {issue.Cells[0]} to …\".";
         }
 
-        if (issue.NeedsDecision)
+        if (issue.Action == "clear duplicate rows")
         {
             return $"{where}: if they were entered twice by mistake, say \"clear duplicate rows\".";
+        }
+
+        if (issue.Action != null)
+        {
+            return $"{where}: {issue.Detail} If they should be the usual, say \"{issue.Action}\".";
         }
 
         return $"{where}: {issue.Detail}";

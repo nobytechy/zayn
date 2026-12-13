@@ -28,7 +28,12 @@ Two levels of coverage:
 | 1.13 | Delete a whole sheet of data | Session report: **sheet removed** | ✅ activity |
 | 1.14 | Make edits, then close without saving (after printing) | Save status read from the file on disk: "closed WITHOUT saving" | ✅ activity |
 | 1.10 | Many small edits instead of one big one | Each recorded; backend rules look at frequency and sums | 🔜 backend rules |
-| 1.15 | Misspell a name so a row escapes a filter or total ("Masasa" instead of "Msasa") | Check my sheet: possible misspelling / typed differently | ✅ check |
+| 1.15 | Misspell a name so a row escapes a filter or total ("Masasa" instead of "Msasa") | Check my sheet: possible misspelling / typed differently / extra spaces | ✅ check |
+| 1.16 | Shorten a SUM range so the last rows drop out of the total | "Total in E14 leaves out 3 rows: 82 missing" → fix extends the range | ✅ check |
+| 1.17 | Type a total instead of a formula (and make it smaller) | Typed total compared with the rows above → fix puts =SUM back | ✅ check |
+| 1.18 | Change one row's amount so Sales ≠ Qty × Price | Row rule learned from the other rows → odd rows listed, fixed with a formula | ✅ check |
+| 1.19 | Sell at a lower price than everyone else (discount, or pocketing the difference) | "Different prices for the same item": owner decides ("use the usual prices") | ✅ check |
+| 1.20 | Shrink a total with a negative amount, or record sales on a wrong date | Negative values / future dates / dates far from the rest | ✅ check |
 | 1.11 | Backdated rows inserted into a closed period | Recorded as edits; "closed period" rules on dashboard | 🔜 backend rules |
 
 ## 2. Hiding numbers without changing them

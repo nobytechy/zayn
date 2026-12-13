@@ -13,8 +13,9 @@ internal sealed record CellFix(string Address, string Column, string Before, str
 
 /// <param name="Fixes">What Zayn can change to fix this, or null when only a person can decide.</param>
 /// <param name="NeedsDecision">Fixable, but only on the user's explicit say-so (e.g. clearing duplicates).</param>
+/// <param name="Action">For NeedsDecision issues: what to say to apply the fix ("clear duplicate rows").</param>
 internal sealed record SheetIssue(int Severity, string Title, string Detail, IReadOnlyList<string> Cells, int CellCount,
-    IReadOnlyList<CellFix>? Fixes = null, bool NeedsDecision = false);
+    IReadOnlyList<CellFix>? Fixes = null, bool NeedsDecision = false, string? Action = null);
 
 internal sealed record CheckResult(string Sheet, int Rows, int Columns, IReadOnlyList<SheetIssue> Issues, string? Note);
 
@@ -141,6 +142,9 @@ internal static class SheetChecker
             issues.AddRange(SpellingIssues(g, c, dataStart));
         }
 
+        // Rules 8+: numbers that don't add up, slips, impossible values (they need column meanings).
+        issues.AddRange(NumberChecks.Analyze(g));
+
         // Rule 6: duplicate rows (every cell identical). Double-counted sales or payments.
         var seen = new Dictionary<string, int>();
         var duplicates = new List<(int R, int C)>();
@@ -186,7 +190,7 @@ internal static class SheetChecker
             issues.Add(new SheetIssue(2, $"{duplicates.Count} duplicate row(s)",
                 "These rows are exact copies of an earlier row. They may be counted twice.",
                 duplicates.Take(MaxCellsListed).Select(p => "row " + (g.FirstRow + p.R).ToString(CultureInfo.InvariantCulture)).ToList(),
-                duplicates.Count, fixes, NeedsDecision: true));
+                duplicates.Count, fixes, NeedsDecision: true, Action: "clear duplicate rows"));
         }
 
         return issues.OrderByDescending(i => i.Severity).ToList();
@@ -194,8 +198,9 @@ internal static class SheetChecker
 
     private static IEnumerable<SheetIssue> SpellingIssues(Grid g, int c, int dataStart)
     {
+        // Words only: "0772-123-456" vs "0772 123 456" is formatting, not spelling (phone tools handle it).
         var cells = Enumerable.Range(dataStart, Math.Max(0, g.Rows - dataStart))
-            .Where(r => !g.IsFormula(r, c) && g.Values[r, c] is string s && s.Trim().Length > 0)
+            .Where(r => !g.IsFormula(r, c) && g.Values[r, c] is string s && s.Trim().Length > 0 && MostlyLetters(s))
             .Select(r => (R: r, C: c, Text: ((string)g.Values[r, c]!).Trim()))
             .ToList();
         if (cells.Count < 3)
@@ -255,17 +260,17 @@ internal static class SheetChecker
         }
     }
 
-    private static SheetIssue Issue(int severity, string title, string detail, Grid g, List<(int R, int C)> cells) =>
+    internal static SheetIssue Issue(int severity, string title, string detail, Grid g, List<(int R, int C)> cells) =>
         new(severity, title, detail, cells.Take(MaxCellsListed).Select(p => g.Address(p.R, p.C)).ToList(), cells.Count);
 
-    private static CellFix Fix(Grid g, (int R, int C) p, string column, string before, string after, object value, bool r1c1 = false) =>
+    internal static CellFix Fix(Grid g, (int R, int C) p, string column, string before, string after, object value, bool r1c1 = false) =>
         new(g.Address(p.R, p.C), column, before, after, new CellEdit(g.FirstRow + p.R, g.FirstColumn + p.C, value, IsR1C1: r1c1));
 
     /// <summary>
     /// A total row ("Total", "Grand total" in the row) or a SUM-style formula over a range: meant
     /// to differ from the rows above, so never "corrected" to match them.
     /// </summary>
-    private static bool IsTotal(Grid g, (int R, int C) p)
+    internal static bool IsTotal(Grid g, (int R, int C) p)
     {
         var formula = g.Formulas[p.R, p.C].ToUpperInvariant();
         if (formula.Contains(":") && Regex.IsMatch(formula, @"\b(SUM|SUBTOTAL|AVERAGE|COUNT|COUNTA|MAX|MIN|AGGREGATE|SUMIF|SUMIFS|SUMPRODUCT)\("))
@@ -309,6 +314,12 @@ internal static class SheetChecker
         double.Parse(text.Trim().Replace(",", string.Empty).TrimStart('$', '£', '€').Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
 
     private static string Number(double value) => value.ToString("0.##########", CultureInfo.InvariantCulture);
+
+    private static bool MostlyLetters(string text)
+    {
+        var letters = text.Count(char.IsLetter);
+        return letters >= 3 && letters >= 0.5 * text.Count(ch => !char.IsWhiteSpace(ch));
+    }
 
     private static bool LooksNumeric(string text)
     {

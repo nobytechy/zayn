@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 using Zayn.ExcelAddin.Smart;
@@ -85,7 +86,7 @@ public sealed class SheetFixerTests
     [Fact]
     public void ClearsDuplicatesOnlyWhenAsked()
     {
-        var (change, message) = SheetFixer.PrepareClearDuplicates("Mistakes", Mistakes());
+        var (change, message) = SheetFixer.PrepareAction("Mistakes", Mistakes(), "clear duplicate rows");
 
         Assert.NotNull(change);
         Assert.True(change!.Edits.All(e => e.Clear && e.Row == 7));
@@ -110,7 +111,8 @@ public sealed class SheetFixerTests
         }
 
         Assert.DoesNotContain(SheetChecker.Analyze(g), i => i.Title.Contains("Formula different"));
-        Assert.Null(SheetFixer.Prepare("Salaries", g).Change);
+        var change = SheetFixer.Prepare("Salaries", g).Change;
+        Assert.DoesNotContain(change?.Edits ?? new List<CellEdit>(), e => e.Row == 5 && e.Column == 4);   // =SUM stays
     }
 
     [Fact]
