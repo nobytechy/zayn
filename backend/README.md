@@ -24,8 +24,8 @@ Next time, only the last line is needed (after `cd backend` and `.venv\Scripts\a
 | Variable | Meaning |
 |---|---|
 | `GEMINI_API_KEY` | Your key. Set once: `setx GEMINI_API_KEY "..."`, then open a new terminal |
-| `GEMINI_MODEL` | Optional; defaults to a current Flash model |
-| `GEMINI_FALLBACK_MODELS` | Optional; comma-separated models tried when the main one is busy (503), rate-limited (429) or slow. Default: a Flash-Lite model, then an older Flash |
+| `GEMINI_MODEL` | Optional; defaults to a fast Flash-Lite model (planning is routing/extraction work) |
+| `GEMINI_FALLBACK_MODELS` | Optional; comma-separated models tried when the main one is busy (503), rate-limited (429) or slow. Default: two Flash models. A busy (503), rate-limited (429) or slow model is skipped for 5 minutes |
 | `GEMINI_THINKING` | Optional; `low` (default, fast), `medium`, `high`. Flash-Lite models also accept `minimal` |
 | `ZAYN_FAKE_BRAIN=1` | Use a fake planner (no key, no internet) for testing |
 

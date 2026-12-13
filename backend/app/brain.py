@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Protocol
 
 import httpx
@@ -83,6 +84,18 @@ class GeminiPlanner:
     def __init__(self, settings: Settings, client: httpx.AsyncClient):
         self._settings = settings
         self._http = client
+        # Circuit breaker: model -> time until which we skip it. A model that just said "busy"
+        # will very likely say it again, so don't make every user wait for it.
+        self._cooling: dict[str, float] = {}
+
+    def _cool(self, model: str) -> None:
+        self._cooling[model] = time.monotonic() + self._settings.cooldown_s
+        log.info("%s: skipped for the next %.0f s", model, self._settings.cooldown_s)
+
+    def _available(self, models: list[str]) -> list[str]:
+        now = time.monotonic()
+        ready = [m for m in models if self._cooling.get(m, 0) <= now]
+        return ready or models   # if every model is cooling down, try them all anyway
 
     async def plan(self, request: BrainRequest) -> BrainAnswer:
         generation: dict = {"temperature": 0, "responseMimeType": "application/json"}
@@ -97,7 +110,7 @@ class GeminiPlanner:
 
         # Main model first; when it's busy, rate-limited or slow, fall back to the next one.
         # A bad answer (malformed JSON, invented columns) is retried once on the same model.
-        models = [self._settings.gemini_model, *self._settings.gemini_fallbacks][:3]
+        models = self._available([self._settings.gemini_model, *self._settings.gemini_fallbacks][:3])
         last_error: Exception | None = None
         for model in models:
             for attempt in (1, 2):
@@ -117,10 +130,13 @@ class GeminiPlanner:
                     last_error = e
                     status = e.response.status_code
                     log.warning("%s: Gemini HTTP %d: %s", model, status, e.response.text[:300])
+                    if status in (429, 500, 502, 503, 504):
+                        self._cool(model)
                     break   # busy (503), rate limit (429), unknown model (404)...: try the next model
                 except httpx.TimeoutException as e:
                     last_error = e
                     log.warning("%s: no answer within %.0f s", model, self._settings.timeout_s)
+                    self._cool(model)
                     break   # slow: the next model is likely faster
                 except (httpx.HTTPError, KeyError, IndexError, json.JSONDecodeError, ValidationError, ValueError) as e:
                     last_error = e

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True)
 class Settings:
     gemini_api_key: str = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY", ""))
-    gemini_model: str = field(default_factory=lambda: os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"))
+    gemini_model: str = field(default_factory=lambda: os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite"))
     # How much the model "thinks" before answering. Our planning task is simple, so think little:
     # much faster. Gemini 3.8 Flash accepts low/medium/high (default medium; "minimal" is an error
     # on 3.8). Flash-Lite models accept "minimal". Empty = the model's own default.
@@ -23,6 +23,7 @@ class Settings:
     fake_brain: bool = field(default_factory=lambda: os.environ.get("ZAYN_FAKE_BRAIN", "") == "1")
     # Tried in order when the main model is busy (503), rate-limited (429) or too slow.
     gemini_fallbacks: tuple[str, ...] = field(default_factory=lambda: tuple(
-        m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-3.6-flash").split(",") if m.strip()))
+        m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.6-flash,gemini-3.8-flash").split(",") if m.strip()))
+    cooldown_s: float = 300.0        # skip a busy / rate-limited / slow model for 5 minutes
     timeout_s: float = 15.0          # per attempt; at most 3 attempts. The add-in waits 60 s.
     max_request_bytes: int = 200_000

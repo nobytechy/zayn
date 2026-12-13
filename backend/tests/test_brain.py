@@ -95,6 +95,12 @@ async def test_busy_model_falls_back_to_the_next_one():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         settings = Settings(gemini_api_key="k", gemini_model="busy-model", gemini_fallbacks=("lite-model",))
-        answer = await GeminiPlanner(settings, client).plan(BrainRequest.model_validate({"question": "profit?", "sheet": SHEET}))
-    assert seen == ["busy-model:generateContent", "lite-model:generateContent"]
-    assert answer.type == "reply"
+        planner = GeminiPlanner(settings, client)
+        answer = await planner.plan(BrainRequest.model_validate({"question": "profit?", "sheet": SHEET}))
+        assert seen == ["busy-model:generateContent", "lite-model:generateContent"]
+        assert answer.type == "reply"
+
+        # Second question: the busy model is cooling down, so it isn't even tried.
+        seen.clear()
+        await planner.plan(BrainRequest.model_validate({"question": "again?", "sheet": SHEET}))
+        assert seen == ["lite-model:generateContent"]
