@@ -66,6 +66,19 @@ internal static class EditCommands
             {
                 return ChangeWhere(data, table, columns[0], filters, ParseValue(match.Groups["value"].Value));
             }
+
+            // The column is clear but the row isn't: say exactly that, instead of falling through
+            // to "couldn't find … typed in any cell", which would be confusing here.
+            if (columns.Count == 1 && filters.Count == 0)
+            {
+                var columnWords = SheetLanguage.Normalize(table.Names[columns[0]]).Trim().Split(' ');
+                var rest = string.Join(" ", target.Trim().Split(' ')
+                    .Where(w => w.Length > 0 && !columnWords.Contains(w) && w is not ("for" or "of" or "the" or "in")));
+                return rest.Length == 0
+                    ? $"Which row should I change in {table.Names[columns[0]]}? Name it, e.g. \"change {table.Names[columns[0]].ToLowerInvariant()} for John to 500\", or give the cell, e.g. \"change B5 to 500\"."
+                    : $"I can see the {table.Names[columns[0]]} column, but couldn't find \"{rest}\" in any row on \"{data.Sheet}\". " +
+                      "Check the spelling, or give the cell instead, e.g. \"change B5 to 500\".";
+            }
         }
 
         match = ReplaceValue.Match(message);
@@ -127,9 +140,30 @@ internal static class EditCommands
         }
 
         SheetEditor.Pending = change;
+        var labels = rows.Take(8).Select(r => RowLabel(table, r, column)).Where(l => l.Length > 0).ToList();
+        if (labels.Count > 0)
+        {
+            cells += "\n  " + string.Join("\n  ", rows.Take(8).Select(r => $"{g.Address(r, column)}: {RowLabel(table, r, column)}"));
+        }
+
         var warning = formulas > 0 ? $"\n⚠ {formulas} of these cells hold formulas, which would stop calculating." : string.Empty;
         return $"I'll set {table.Names[column]} to {Display(value)} in {rows.Count} row(s) where {where}: {cells}{warning}\n\n" +
                "Reply \"yes\" to apply, or \"no\" to cancel.";
+    }
+
+    /// <summary>The first text in the row before the column ("Nyasha Phiri"), to show which row is meant.</summary>
+    private static string RowLabel(Table table, int row, int column)
+    {
+        for (var c = 0; c < column; c++)
+        {
+            var text = table.Text(row, c);
+            if (text.Length > 0 && !table.IsNumeric(c))
+            {
+                return text;
+            }
+        }
+
+        return string.Empty;
     }
 
     private static string ChangeByValue(SheetData data, Table table, object oldValue, object newValue)

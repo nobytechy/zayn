@@ -68,6 +68,8 @@ def start_here(wb):
         ("Sales", 'Ask: "change F5 to 300"', "Warns F5 has a formula and asks first; reply no"),
         ("Sales", 'Ask: "change 25 to 30"', "Lists every Whisky price of 25 and asks to change all; reply yes, then undo"),
         ("Mistakes", 'Ask: "change B4 to 12"', "Changed straight away (Water qty becomes a real number); undo puts it back"),
+        ("Salaries", 'Ask: "change gross for nyasha to 500"', "First name is enough: Gross of Nyasha Phiri (B7) changed 480 -> 500; undo"),
+        ("Salaries", 'Ask: "change gross for nobody to 500"', "Clear message: Gross column found, but no row called nobody"),
         ("Salaries", "Ask Zayn to change a Gross value, then Ctrl+W", "Activity report marks it '(done through the Zayn chat)'"),
         ("Cash", "Select B2:B8 → Help → Protect selected cells… → \"Cash\". Then change B4.", "Change recorded instantly for the protected range"),
     ]

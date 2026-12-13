@@ -33,17 +33,34 @@ internal static class SheetLanguage
         return mentions;
     }
 
+    // Words too common to identify a row on their own ("for", "the", "total"...).
+    private static readonly HashSet<string> CommonWords = new(StringComparer.Ordinal)
+    {
+        "the", "and", "for", "all", "any", "with", "from", "this", "that", "what", "about", "change", "set",
+        "make", "update", "total", "sum", "show", "give", "how", "many", "much", "per", "each", "only", "now",
+        "also", "please", "sales", "price", "amount", "value", "new", "old", "mr", "mrs", "ms",
+    };
+
     /// <summary>
     /// Values the text names, as filters: "msasa" → Branch = Msasa. Longer values first, so
     /// "Red Wine" wins over "Wine". Values that are also column names are ignored.
     /// </summary>
+    /// <remarks>
+    /// Partial matching for names: if no WHOLE value matches in a column, a distinctive single
+    /// word may: "nyasha" → "Nyasha Phiri". Only when that word is at least 3 letters, not a
+    /// common word, not part of a column name, and found in at most 3 values. When it matches
+    /// several (two "Tafadzwa"s), all are returned and the caller lists them and asks.
+    /// </remarks>
     public static List<Filter> Values(string normalized, Table table)
     {
         var filters = new List<Filter>();
         var columnNames = new HashSet<string>(table.Names.Select(n => Normalize(n).Trim()), StringComparer.Ordinal);
+        var columnWords = new HashSet<string>(columnNames.SelectMany(n => n.Split(' ')), StringComparer.Ordinal);
+
         for (var c = 0; c < table.Names.Count; c++)
         {
-            var hits = table.Vocabulary(c)
+            var vocabulary = table.Vocabulary(c);
+            var hits = vocabulary
                 .Where(v =>
                 {
                     var key = Normalize(v).Trim();
@@ -51,6 +68,20 @@ internal static class SheetLanguage
                 })
                 .OrderByDescending(v => v.Length)
                 .ToList();
+
+            if (hits.Count == 0)
+            {
+                var partial = vocabulary
+                    .Where(v => Normalize(v).Trim().Split(' ').Any(w =>
+                        w.Length >= 3 && !CommonWords.Contains(w) && !columnWords.Contains(w) &&
+                        normalized.Contains(" " + w + " ")))
+                    .ToList();
+                if (partial.Count is > 0 and <= 3)
+                {
+                    hits = partial;
+                }
+            }
+
             if (hits.Count > 0)
             {
                 filters.Add(new Filter(c, hits));
