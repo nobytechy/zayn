@@ -1,6 +1,7 @@
 using System;
 using ExcelDna.Integration;
 using Zayn.ExcelAddin.Diagnostics;
+using Zayn.ExcelAddin.Watching;
 
 namespace Zayn.ExcelAddin;
 
@@ -35,6 +36,10 @@ public sealed class AddIn : IExcelAddIn
             // Safety nets: errors nobody caught still end up in the log instead of vanishing.
             ExcelIntegration.RegisterUnhandledExceptionHandler(OnWorksheetFunctionError);
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+
+            // Start watching once Excel is fully ready (QueueAsMacro), not inside AutoOpen,
+            // where Excel may still be starting and COM calls can fail.
+            ExcelAsyncUtil.QueueAsMacro(StartWatcher);
         }
         catch (Exception ex)
         {
@@ -45,7 +50,28 @@ public sealed class AddIn : IExcelAddIn
     public void AutoClose()
     {
         Log.Info("Zayn stopping");
+        try
+        {
+            ChangeWatcher.Stop();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Stopping the watcher failed", ex);
+        }
+
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+    }
+
+    private static void StartWatcher()
+    {
+        try
+        {
+            ChangeWatcher.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Change watcher failed to start", ex);
+        }
     }
 
     /// <summary>

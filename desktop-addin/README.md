@@ -50,7 +50,12 @@ desktop-addin/
    ├─ Excel/                   the ONLY place that talks COM to Excel
    │  ├─ ComScope.cs           tracks and releases every COM object we obtain
    │  ├─ ExcelBusy.cs          recognises "Excel is busy" errors
-   │  └─ WorkbookInspector.cs  reads workbook facts into plain .NET values
+   │  ├─ WorkbookInspector.cs  reads workbook facts into plain .NET values
+   │  ├─ ExcelEvents.cs        hooks Excel's SheetChange / WorkbookActivate events
+   │  └─ CellText.cs           culture-independent text for values and addresses
+   ├─ Watching/
+   │  ├─ ChangeRecord.cs       one observed change (plain data)
+   │  └─ ChangeWatcher.cs      live events + 2-minute reconciliation of ZAYN_ ranges
    ├─ Diagnostics/Log.cs       file logger (see docs/decisions/0002)
    ├─ Resources/zayn-logo.png  logo, embedded into the DLL (placeholder; replace freely)
    └─ Ui/
@@ -77,3 +82,10 @@ Logs never contain cell contents, only actions, addresses and errors.
 
 Leak test: close Excel, then check Task Manager → Details. `EXCEL.EXE` must disappear within
 a few seconds. If it stays, something wasn't released.
+
+## Watching cells
+
+Name any range with a name starting `ZAYN_` (Name Box → `ZAYN_Cash` → Enter). Zayn records
+edits, formula overwrites, structural changes and the settings that can hide numbers.
+The ribbon's status button shows **Not watching / Watching / N changes**.
+Full list of covered manipulations: [`docs/threat-model.md`](../docs/threat-model.md).

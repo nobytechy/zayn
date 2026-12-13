@@ -13,7 +13,30 @@ internal static class Brand
     public static readonly Color Text = Color.FromArgb(40, 40, 40);
     public static readonly Color MutedText = Color.FromArgb(110, 110, 110);
 
+    public static readonly Color Idle = Color.FromArgb(158, 158, 158);    // grey: not watching
+    public static readonly Color Alert = Color.FromArgb(232, 163, 23);    // amber: changes recorded
+
     public const string FontFamily = "Segoe UI";
+
+    /// <summary>
+    /// Draws a round status icon at runtime (coloured circle + white symbol), so the ribbon can
+    /// show live state without shipping one image file per state.
+    /// </summary>
+    public static Bitmap StatusIcon(Color colour, string symbol)
+    {
+        var bitmap = new Bitmap(32, 32);
+        using var g = Graphics.FromImage(bitmap);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+        using var fill = new SolidBrush(colour);
+        g.FillEllipse(fill, 2, 2, 28, 28);
+
+        using var font = new Font(FontFamily, 15f, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var centred = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(symbol, font, Brushes.White, new RectangleF(0, 1, 32, 32), centred);
+        return bitmap;
+    }
 
     /// <summary>
     /// Loads the logo that is embedded inside our DLL (see EmbeddedResource in the .csproj).
