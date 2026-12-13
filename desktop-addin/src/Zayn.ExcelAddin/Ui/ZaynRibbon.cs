@@ -215,6 +215,7 @@ public sealed class ZaynRibbon : ExcelRibbon
         var text = new StringBuilder()
             .AppendLine(s.Name)
             .AppendLine(s.Folder == null ? "Not saved yet" : "Saved in: " + s.Folder)
+            .AppendLine("Zayn ID: " + (s.ZaynId ?? "given with the next save"))
             .AppendLine()
             .AppendLine($"Sheets ({s.Sheets.Count}): {string.Join(", ", s.Sheets)}")
             .AppendLine(s.UsedRange == null

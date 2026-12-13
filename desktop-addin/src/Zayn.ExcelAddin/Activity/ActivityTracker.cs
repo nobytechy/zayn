@@ -314,6 +314,9 @@ internal static class ActivityTracker
         /// <summary>Ties this session's journal entries together.</summary>
         public string Id { get; } = Guid.NewGuid().ToString("N");
 
+        /// <summary>The workbook's permanent ID (travels with the file). See <see cref="WorkbookIdentity"/>.</summary>
+        public string WorkbookId { get; set; } = string.Empty;
+
         public string Name { get; set; } = string.Empty;
 
         public string? FullPath { get; set; }
@@ -401,8 +404,14 @@ internal static class ActivityTracker
 
         if (Sessions.TryGetValue(key, out var existing))
         {
+            var newPath = path.Length == 0 ? null : fullName;
+            if (newPath != null && !string.Equals(newPath, existing.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                SavedAs(existing, newPath, name);
+            }
+
             existing.Name = name;                                  // follows "Save As"
-            existing.FullPath = path.Length == 0 ? null : fullName;
+            existing.FullPath = newPath;
             return existing;
         }
 
@@ -415,16 +424,29 @@ internal static class ActivityTracker
         RefreshSheetNames(com, workbook, session);
         session.SheetsAtOpen.UnionWith(session.CurrentSheets);
 
+        var identity = WorkbookIdentity.Establish(com, workbook, session.FullPath);
+        session.WorkbookId = identity.Id;
+
         Sessions[key] = session;
         Log.Debug("Activity: session started");
         Journal.Write(Journal.Entry("session-start",
             ("session", session.Id),
+            ("workbookId", identity.Id),
+            ("idSource", identity.Source.ToString()),
             ("workbook", session.Name),
             ("path", session.FullPath),
             ("user", Environment.UserName),
             ("machine", Environment.MachineName),
             ("pid", Journal.ProcessId),
             ("pstart", Journal.ProcessStarted)));
+
+        if (identity.CopyOf != null)
+        {
+            var journal = new List<IDictionary<string, object?>>();
+            AddStructural(session, journal, new Finding(FindingKind.CopyOf, session.Name, string.Empty, string.Empty, string.Empty,
+                identity.CopyOf, session.FullPath ?? string.Empty, 1));
+            Journal.Write(journal);
+        }
 
         try
         {
@@ -527,6 +549,32 @@ internal static class ActivityTracker
         }
 
         Journal.Write(journal);
+    }
+
+    /// <summary>
+    /// The workbook was saved under a new name. Same workbook (same ID), new file; the old file
+    /// keeps its old contents. Worth noting: "save a copy and keep working there" is a known way
+    /// to leave a clean-looking original behind.
+    /// </summary>
+    private static void SavedAs(Session session, string newPath, string newName)
+    {
+        var journal = new List<IDictionary<string, object?>>
+        {
+            Journal.Entry("saved-as", ("session", session.Id), ("workbookId", session.WorkbookId),
+                ("from", session.FullPath), ("to", newPath)),
+        };
+
+        if (session.FullPath != null)
+        {
+            AddStructural(session, journal, new Finding(FindingKind.SavedAs, newName, string.Empty, string.Empty, string.Empty,
+                Path.GetFileName(session.FullPath), newName, 1));
+        }
+
+        Journal.Write(journal);
+        if (session.WorkbookId.Length > 0)
+        {
+            WorkbookIdentity.Moved(session.WorkbookId, newPath);
+        }
     }
 
     /// <summary>A finding that isn't about one cell's history: kept for the report AND journaled now.</summary>
@@ -648,7 +696,8 @@ internal static class ActivityTracker
             result.TemporaryEntries,
             session.Untracked,
             result.Findings.Count,
-            result.Findings.Take(MaxFindingsInReport).ToList());
+            result.Findings.Take(MaxFindingsInReport).ToList(),
+            session.WorkbookId);
 
         Publish(report, session.Id, recovered: false);
     }
@@ -662,6 +711,7 @@ internal static class ActivityTracker
 
         Journal.Write(Journal.Entry("session-end",
             ("session", sessionId),
+            ("workbookId", report.WorkbookId),
             ("recovered", recovered ? true : null),
             ("level", report.Level.ToString()),
             ("findings", report.FindingsTotal),

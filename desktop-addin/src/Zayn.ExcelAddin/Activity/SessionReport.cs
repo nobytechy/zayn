@@ -43,6 +43,12 @@ public enum FindingKind
 
     /// <summary>Zayn's own record of this file was edited: someone tried to hide an outside change.</summary>
     RecordTampered,
+
+    /// <summary>"Save As": the workbook now continues under a new name. The original stays as it was.</summary>
+    SavedAs,
+
+    /// <summary>A copy of a workbook Zayn knows, opened for the first time.</summary>
+    CopyOf,
 }
 
 public enum ReportLevel
@@ -101,6 +107,8 @@ public sealed record Finding(
         FindingKind.ClosedAbnormally => "Excel closed without Zayn (crash, power cut, or forced closed in Task Manager). " +
                                         "Zayn rebuilt this report from its journal.",
         FindingKind.RecordTampered => $"Zayn's record of this file was edited: {After}",
+        FindingKind.SavedAs => $"Saved as a new file: {Before} → {After} (the original keeps the old contents)",
+        FindingKind.CopyOf => $"This file is a copy of {Before}",
         _ => $"{What}: {Before} → {After}",
     };
 
@@ -139,7 +147,8 @@ public sealed record SessionReport(
     int TemporaryEntries,
     int UntrackedCells,
     int FindingsTotal,
-    IReadOnlyList<Finding> Findings)
+    IReadOnlyList<Finding> Findings,
+    string? WorkbookId = null)
 {
     public string ToText()
     {
@@ -159,7 +168,7 @@ public sealed record SessionReport(
         if (Findings.Count > 0)
         {
             var existing = FindingsTotal == 1 ? "1 thing" : $"{FindingsTotal} things";
-            text.AppendLine($"{existing} changed in existing data:");
+            text.AppendLine($"{existing} to note:");
             foreach (var f in Findings)
             {
                 text.AppendLine((f.Risk >= 5 ? "  ⚠ " : "  • ") + f.Describe());

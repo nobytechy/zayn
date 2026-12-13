@@ -54,6 +54,8 @@ def start_here(wb):
         ("Sales", 'Ask: "sales per day"', "One line per day in date order (Tue 1 Dec …), real dates, not numbers like 46357"),
         ("Sales", 'Ask: "top 1 branch by sales"', "Top: the best branch (ranked BY sales, split by Branch)"),
         ("Cash", 'Ask: "cash on fri 11 dec"', "Text dates are understood too ('Fri 11 Dec')"),
+        ("Any", 'Help → About this workbook', "Shows a Zayn ID (wb_…). Save, close, reopen: the SAME ID"),
+        ("Any", 'File → Save As a new name, make a change, close', "Debug report: \"Saved as a new file: … → …\""),
         ("Any", 'Help → Check Zayn\'s records', "✅ intact, with the number of entries since the first one"),
         ("Salaries", 'Change C3, save, close. Edit the file in another program (or with Zayn off), reopen', "Debug report: \"… while Zayn wasn't watching\" for every changed cell"),
         ("Salaries", 'Change B5, then kill Excel in Task Manager. Open Excel again', "Debug report: rebuilt from the journal, \"Excel closed without Zayn\""),

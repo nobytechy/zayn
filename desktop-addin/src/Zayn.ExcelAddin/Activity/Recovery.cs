@@ -89,6 +89,8 @@ internal static class Recovery
 
         public string Workbook { get; set; } = string.Empty;
 
+        public string? WorkbookId { get; set; }
+
         public string? Path { get; set; }
 
         public string User { get; set; } = string.Empty;
@@ -165,6 +167,7 @@ internal static class Recovery
                 case "session-start":
                     s.Started = true;
                     s.Workbook = Text(e, "workbook");
+                    s.WorkbookId = e.ContainsKey("workbookId") ? Text(e, "workbookId") : null;
                     s.Path = e.ContainsKey("path") ? Text(e, "path") : null;
                     s.User = Text(e, "user");
                     s.Machine = Text(e, "machine");
@@ -196,6 +199,11 @@ internal static class Recovery
                             Text(e, "from"), Text(e, "to"), risk));
                     }
 
+                    break;
+
+                case "saved-as":
+                    s.Path = Text(e, "to");
+                    s.Workbook = System.IO.Path.GetFileName(s.Path);
                     break;
 
                 case "session-end":
@@ -241,7 +249,8 @@ internal static class Recovery
             result.TemporaryEntries,
             0,
             findings.Count,
-            findings.Take(50).ToList());
+            findings.Take(50).ToList(),
+            s.WorkbookId);
     }
 
     private static void Finish(Unfinished s)

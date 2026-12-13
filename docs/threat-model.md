@@ -51,6 +51,7 @@ Two levels of coverage:
 | 3.2 | Delete the sheet holding watched cells | Watch range becomes `#REF!` → **WatchDefinition** | ✅ step 6 |
 | 3.3 | Rename the sheet | Named range follows automatically; addresses stay valid | ✅ |
 | 3.4 | Copy data to a new sheet and keep working there | Old watch shows no activity; dashboard "watched range went quiet" | 🔜 backend rule |
+| 3.6 | Copy the whole FILE (or Save As) and keep working in the copy | Workbook ID travels with the file: "Saved as a new file" / "This file is a copy of …" in the report; dashboard follows the ID | ✅ workbook ID · 🔜 dashboard |
 | 3.5 | Remove workbook / sheet protection | **Protection** checks | ✅ step 6 |
 
 ## 4. Evading the monitor itself
@@ -67,7 +68,7 @@ Two levels of coverage:
 | 4.7 | Uninstall / disable Zayn, or kill Excel | Kill Excel: report rebuilt from the journal at next start ("closed abnormally"). Disable/uninstall: heartbeat missing on dashboard | ✅ kill · 🔜 heartbeat step 8 |
 | 4.10 | Close Excel itself straight after editing | Every edit is journaled as it happens; the report is finished on close or rebuilt at next start | ✅ journal |
 | 4.8 | Edit between two reconciliation scans, then change it back | Live events still catch both edits; only an events-off macro that restores within 2 min escapes | 🟡 shorter scan interval for high-risk clients |
-| 4.9 | Save As a new file and abandon the watched one | New file has the same `ZAYN_` names → watched; dashboard sees the original go quiet | 🟡 step 7 workbook ID |
+| 4.9 | Save As a new file and abandon the watched one | Same workbook ID + `saved-as` journal entry; new file keeps the `ZAYN_` names → watched | ✅ workbook ID |
 
 ## 5. Outside Excel's reach
 

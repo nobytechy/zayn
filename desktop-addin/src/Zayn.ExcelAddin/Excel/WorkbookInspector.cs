@@ -14,7 +14,8 @@ internal sealed record WorkbookSummary(
     string ActiveSheet,
     string? UsedRange,
     long UsedCells,
-    IReadOnlyList<string> NamedRanges);
+    IReadOnlyList<string> NamedRanges,
+    string? ZaynId);
 
 /// <summary>
 /// Reads facts about the active workbook through Excel's COM object model.
@@ -64,7 +65,11 @@ internal static class WorkbookInspector
         for (var i = 1; i <= nameCount; i++)
         {
             var n = com.Track(names.Item(i));
-            rangeNames.Add((string)n.Name);
+            string rangeName = n.Name;
+            if (!rangeName.StartsWith("_Zayn", StringComparison.OrdinalIgnoreCase))   // Zayn's own hidden names
+            {
+                rangeNames.Add(rangeName);
+            }
         }
 
         return new WorkbookSummary(
@@ -74,7 +79,8 @@ internal static class WorkbookInspector
             activeName,
             usedAddress,
             usedCells,
-            rangeNames);
+            rangeNames,
+            Activity.WorkbookIdentity.Read(com, (object)wb));
     }
 
     /// <summary>

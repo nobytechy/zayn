@@ -71,6 +71,7 @@ desktop-addin/
    │  ├─ ChangeClassifier.cs   judges changes → findings + risk (live and recovered alike)
    │  ├─ FileSnapshots.cs      file fingerprints: "changed while Zayn wasn't watching" (ADR 0004)
    │  ├─ Recovery.cs           rebuilds reports of sessions an earlier Excel never closed
+   │  ├─ WorkbookIdentity.cs   permanent ID inside each workbook; copies and Save As (ADR 0005)
    │  └─ SessionReport.cs      findings, risk levels, plain-language report
    ├─ Evidence/
    │  ├─ JournalStore.cs       append-only, HMAC-chained journal on disk (ADR 0004)
