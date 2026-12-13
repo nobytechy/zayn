@@ -16,6 +16,10 @@
     <!-- Compiler warns when something might be null: catches a whole class of crashes. -->
     <Nullable>enable</Nullable>
 
+    <!-- A warning today is a bug report tomorrow. With this on, warnings fail the build,
+         so they get fixed immediately instead of piling up unread. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
     <RootNamespace>Zayn.ExcelAddin</RootNamespace>
     <AssemblyName>Zayn.ExcelAddin</AssemblyName>
 

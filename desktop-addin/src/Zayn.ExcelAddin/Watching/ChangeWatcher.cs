@@ -152,7 +152,9 @@ internal static class ChangeWatcher
 
                 var fresh = new Dictionary<string, CellState>(StringComparer.OrdinalIgnoreCase);
                 var budget = MaxCellsPerWorkbook;
-                ReadCells(com, (object)hit, fresh, ref budget);
+                // `!` = "I know this isn't null": we `continue`d above when hit was null, but the
+                // compiler can't follow null checks through `dynamic`, so we state it explicitly.
+                ReadCells(com, (object)hit!, fresh, ref budget);
 
                 foreach (var pair in fresh)
                 {
