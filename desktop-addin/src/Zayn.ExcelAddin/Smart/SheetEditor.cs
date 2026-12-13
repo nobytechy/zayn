@@ -43,13 +43,16 @@ internal static class SheetEditor
         Pending = null;
         using var com = new ComScope();
         dynamic app = ExcelDnaUtil.Application;
-        var wb = com.Track(app.ActiveWorkbook);
-        if (wb == null)
+
+        // Null-check as a plain object first: the compiler can't follow null checks on `dynamic`.
+        object? workbook = com.Track(app.ActiveWorkbook);
+        if (workbook == null)
         {
             return "No workbook is open any more, so nothing was changed.";
         }
 
-        var cells = CellsOf(com, (object)wb, change.Sheet);
+        dynamic wb = workbook;
+        var cells = CellsOf(com, workbook, change.Sheet);
         if (cells == null)
         {
             return $"The sheet \"{change.Sheet}\" isn't there any more, so nothing was changed.";
@@ -101,13 +104,22 @@ internal static class SheetEditor
 
         using var com = new ComScope();
         dynamic app = ExcelDnaUtil.Application;
-        var wb = com.Track(app.ActiveWorkbook);
-        if (wb == null || !string.Equals((string)wb.FullName, _undoBook, StringComparison.OrdinalIgnoreCase))
+
+        // Null-check as a plain object first: the compiler can't follow null checks on `dynamic`.
+        object? workbook = com.Track(app.ActiveWorkbook);
+        if (workbook == null)
+        {
+            return "Please open the workbook I changed, then say \"undo\" again.";
+        }
+
+        dynamic wb = workbook;
+        string fullName = wb.FullName;
+        if (!string.Equals(fullName, _undoBook, StringComparison.OrdinalIgnoreCase))
         {
             return "Please switch back to the workbook I changed, then say \"undo\" again.";
         }
 
-        var cells = CellsOf(com, (object)wb, _undoSheet!);
+        var cells = CellsOf(com, workbook, _undoSheet!);
         if (cells == null)
         {
             return $"The sheet \"{_undoSheet}\" isn't there any more, so I can't undo.";
