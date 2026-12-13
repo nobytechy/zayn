@@ -58,13 +58,14 @@ internal static class EditCommands
         if (match.Success)
         {
             var target = SheetLanguage.Normalize(match.Groups["target"].Value);
-            var filters = SheetLanguage.Values(target, table);
-            var columns = SheetLanguage.Columns(target, table)
+            var guesses = new List<string>();
+            var filters = SheetLanguage.Values(target, table, guesses);
+            var columns = SheetLanguage.Columns(target, table, guesses)
                 .Where(m => filters.All(f => f.Column != m.Column))
                 .Select(m => m.Column).Distinct().ToList();
             if (columns.Count == 1 && filters.Count > 0)
             {
-                return ChangeWhere(data, table, columns[0], filters, ParseValue(match.Groups["value"].Value));
+                return ChangeWhere(data, table, columns[0], filters, ParseValue(match.Groups["value"].Value), guesses);
             }
 
             // The column is clear but the row isn't: say exactly that, instead of falling through
@@ -115,7 +116,7 @@ internal static class EditCommands
     }
 
     /// <summary>Changes one column in every row matching the filters ("Price" where Product is Beer).</summary>
-    private static string ChangeWhere(SheetData data, Table table, int column, List<Filter> filters, object value)
+    private static string ChangeWhere(SheetData data, Table table, int column, List<Filter> filters, object value, List<string> guesses)
     {
         var g = table.Grid;
         var rows = table.DataRows.Where(r => filters.All(f => table.Keeps(r, f))).ToList();
@@ -130,7 +131,8 @@ internal static class EditCommands
         var change = new PendingChange(data.Sheet, $"{table.Names[column]} → {Display(value)} where {where}", edits);
         var formulas = rows.Count(r => g.IsFormula(r, column));
 
-        if (rows.Count == 1 && formulas == 0)
+        // A typo was corrected to find these cells: never write on a guess, always ask first.
+        if (rows.Count == 1 && formulas == 0 && guesses.Count == 0)
         {
             var before = Shown(g, rows[0], column);
             var result = SheetEditor.Apply(change);
@@ -147,7 +149,9 @@ internal static class EditCommands
         }
 
         var warning = formulas > 0 ? $"\n⚠ {formulas} of these cells hold formulas, which would stop calculating." : string.Empty;
-        return $"I'll set {table.Names[column]} to {Display(value)} in {rows.Count} row(s) where {where}: {cells}{warning}\n\n" +
+        var guessed = guesses.Count > 0 ? $"Did you mean this? I read {string.Join(", ", guesses)}.\n\n" : string.Empty;
+        return guessed +
+               $"I'll set {table.Names[column]} to {Display(value)} in {rows.Count} row(s) where {where}: {cells}{warning}\n\n" +
                "Reply \"yes\" to apply, or \"no\" to cancel.";
     }
 

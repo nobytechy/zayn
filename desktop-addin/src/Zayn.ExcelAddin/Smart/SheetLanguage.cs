@@ -18,7 +18,8 @@ internal static class SheetLanguage
         " " + Regex.Replace(Regex.Replace(text.ToLowerInvariant(), @"[^\p{L}\p{N} ]", " "), @"\s+", " ").Trim() + " ";
 
     /// <summary>Columns the text names, with where in the text they appear.</summary>
-    public static List<(int Column, int Position)> Columns(string normalized, Table table)
+    /// <param name="guesses">If given, typo matches are allowed ("grss" → Gross) and described here.</param>
+    public static List<(int Column, int Position)> Columns(string normalized, Table table, ICollection<string>? guesses = null)
     {
         var mentions = new List<(int Column, int Position)>();
         for (var c = 0; c < table.Names.Count; c++)
@@ -27,6 +28,27 @@ internal static class SheetLanguage
             if (position >= 0)
             {
                 mentions.Add((c, position));
+            }
+        }
+
+        if (guesses == null)
+        {
+            return mentions;
+        }
+
+        // Typos of one-word column names, only for words that aren't real words of this sheet.
+        var known = KnownWords(table);
+        foreach (var (token, at) in Tokens(normalized).Where(t => !known.Contains(t.Word)))
+        {
+            for (var c = 0; c < table.Names.Count; c++)
+            {
+                var name = Normalize(table.Names[c]).Trim();
+                if (!name.Contains(" ") && mentions.All(m => m.Column != c) && Fuzzy.IsTypo(token, name))
+                {
+                    mentions.Add((c, at));
+                    guesses.Add($"“{token}” as {table.Names[c]}");
+                    break;
+                }
             }
         }
 
@@ -39,6 +61,9 @@ internal static class SheetLanguage
         "the", "and", "for", "all", "any", "with", "from", "this", "that", "what", "about", "change", "set",
         "make", "update", "total", "sum", "show", "give", "how", "many", "much", "per", "each", "only", "now",
         "also", "please", "sales", "price", "amount", "value", "new", "old", "mr", "mrs", "ms",
+        "what", "which", "where", "when", "much", "give", "breakdown", "check", "sheet", "rows", "column",
+        "best", "worst", "highest", "lowest", "average", "count", "number", "numbers", "performing",
+        "doing", "well", "badly", "good", "profit", "today", "week", "month", "year", "them", "they", "there",
     };
 
     /// <summary>
@@ -51,7 +76,8 @@ internal static class SheetLanguage
     /// common word, not part of a column name, and found in at most 3 values. When it matches
     /// several (two "Tafadzwa"s), all are returned and the caller lists them and asks.
     /// </remarks>
-    public static List<Filter> Values(string normalized, Table table)
+    /// <param name="guesses">If given, typo matches are allowed ("masasa" → Msasa) and described here.</param>
+    public static List<Filter> Values(string normalized, Table table, ICollection<string>? guesses = null)
     {
         var filters = new List<Filter>();
         var columnNames = new HashSet<string>(table.Names.Select(n => Normalize(n).Trim()), StringComparer.Ordinal);
@@ -82,6 +108,11 @@ internal static class SheetLanguage
                 }
             }
 
+            if (hits.Count == 0 && guesses != null)
+            {
+                hits = Typos(normalized, table, vocabulary, columnWords, guesses);
+            }
+
             if (hits.Count > 0)
             {
                 filters.Add(new Filter(c, hits));
@@ -89,6 +120,80 @@ internal static class SheetLanguage
         }
 
         return filters;
+    }
+
+    /// <summary>
+    /// Values that a word in the message is probably a typo of ("masasa" → Msasa, "nyash" →
+    /// Nyasha Phiri). Only words that aren't real words of this sheet are considered, so a correct
+    /// word is never "corrected". The closest match wins; ties of up to 3 values are all returned
+    /// (the caller asks which one).
+    /// </summary>
+    private static List<string> Typos(string normalized, Table table, IReadOnlyList<string> vocabulary,
+        HashSet<string> columnWords, ICollection<string> guesses)
+    {
+        var known = KnownWords(table);
+        var candidates = new List<(string Value, string Token, int Distance)>();
+        foreach (var (token, _) in Tokens(normalized).Where(t => !known.Contains(t.Word) && !columnWords.Contains(t.Word)))
+        {
+            foreach (var value in vocabulary)
+            {
+                var key = Normalize(value).Trim();
+                foreach (var part in key.Split(' ').Append(key).Distinct())
+                {
+                    if (Fuzzy.IsTypo(token, part))
+                    {
+                        candidates.Add((value, token, Fuzzy.Distance(token, part)));
+                    }
+                }
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return new List<string>();
+        }
+
+        var best = candidates.Min(x => x.Distance);
+        var winners = candidates.Where(x => x.Distance == best).ToList();
+        var values = winners.Select(x => x.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (values.Count > 3)
+        {
+            return new List<string>();   // too many look-alikes: don't guess
+        }
+
+        guesses.Add($"“{winners[0].Token}” as {string.Join(" or ", values)}");
+        return values;
+    }
+
+    /// <summary>Every word that genuinely appears in this sheet's column names and text values.</summary>
+    private static HashSet<string> KnownWords(Table table)
+    {
+        var words = new HashSet<string>(StringComparer.Ordinal);
+        for (var c = 0; c < table.Names.Count; c++)
+        {
+            words.UnionWith(Normalize(table.Names[c]).Trim().Split(' '));
+            foreach (var value in table.Vocabulary(c))
+            {
+                words.UnionWith(Normalize(value).Trim().Split(' '));
+            }
+        }
+
+        return words;
+    }
+
+    /// <summary>Message words worth checking for typos: 4+ letters, not common, not numbers.</summary>
+    private static IEnumerable<(string Word, int Position)> Tokens(string normalized)
+    {
+        var position = 0;
+        foreach (var word in normalized.Split(' '))
+        {
+            if (word.Length >= Fuzzy.MinLength && !CommonWords.Contains(word) && !word.All(char.IsDigit))
+            {
+                yield return (word, normalized.IndexOf(" " + word + " ", Math.Max(0, position - 1), StringComparison.Ordinal));
+            }
+
+            position += word.Length + 1;
+        }
     }
 
     /// <summary>Finds "sales" for header "Sales", also plurals and "column c". -1 when absent.</summary>

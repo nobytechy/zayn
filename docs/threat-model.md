@@ -28,6 +28,7 @@ Two levels of coverage:
 | 1.13 | Delete a whole sheet of data | Session report: **sheet removed** | ✅ activity |
 | 1.14 | Make edits, then close without saving (after printing) | Save status read from the file on disk: "closed WITHOUT saving" | ✅ activity |
 | 1.10 | Many small edits instead of one big one | Each recorded; backend rules look at frequency and sums | 🔜 backend rules |
+| 1.15 | Misspell a name so a row escapes a filter or total ("Masasa" instead of "Msasa") | Check my sheet: possible misspelling / typed differently | ✅ check |
 | 1.11 | Backdated rows inserted into a closed period | Recorded as edits; "closed period" rules on dashboard | 🔜 backend rules |
 
 ## 2. Hiding numbers without changing them

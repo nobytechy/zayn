@@ -44,8 +44,11 @@ def start_here(wb):
         ("Sales", 'Ask: "What\'s the total?"', "Total Sales (and Qty), with =SUM(...). Dates and prices are NOT added up."),
         ("Sales", 'Ask: "total sales per branch"', "4 branches with amounts + a =SUMIF(...) example"),
         ("Sales", 'Ask: "average price by product"', "4 products with average price"),
-        ("Sales", 'Ask: "how many rows"', "Number of rows with data: 40"),
+        ("Sales", 'Ask: "how many rows"', "Number of rows with data: 42"),
         ("Sales", 'Ask: "highest sales"', "The single biggest sale"),
+        ("Sales", 'Ask: "check my sheet"', "Possible misspelling in Branch: Masasa (row 42), did you mean Msasa? Plus Avondale / avondale typed differently (row 43)"),
+        ("Sales", 'Ask: "breakdown for msasah sales"', "Typo understood: note 'I read msasah as Msasa', then the Msasa breakdown"),
+        ("Salaries", 'Ask: "change gross for nyash to 500"', "Typo understood, but ASKS first: Did you mean this? I read nyash as Nyasha Phiri"),
         ("Sales", 'Ask: "give me breakdown for Msasa sales"', "Msasa only, split by Product, with % share, an All line and a =SUMIFS(...) example"),
         ("Sales", 'Ask: "beer sales by branch"', "Beer only, split by Branch"),
         ("Sales", 'Ask: "top 3 products"', "3 products ranked by Sales (Qty shown too)"),
@@ -99,6 +102,11 @@ def sales(wb):
         ws.cell(row=r, column=1).number_format = "dd mmm yyyy"
         ws.cell(row=r, column=5).number_format = "#,##0.00"
         ws.cell(row=r, column=6).number_format = "#,##0.00"
+
+    # Two realistic data-entry slips for the spelling check: a typo and a lower-case name.
+    for r, branch in ((42, "Masasa"), (43, "avondale")):
+        ws.append([start + timedelta(days=3), branch, "Beer", 10, 2.5, f"=D{r}*E{r}"])
+        ws.cell(row=r, column=1).number_format = "dd mmm yyyy"
 
 
 def salaries(wb):

@@ -111,6 +111,13 @@ internal static class SheetChecker
             }
         }
 
+        // Rule 7: the same value spelled differently in one column ("Msasa" / "Masasa", "Beer" / "beer").
+        // Filters, totals and pivot tables then quietly split one branch or product into two.
+        for (var c = 0; c < g.Columns; c++)
+        {
+            issues.AddRange(SpellingIssues(g, c, dataStart));
+        }
+
         // Rule 6: duplicate rows (every cell identical). Double-counted sales or payments.
         var seen = new Dictionary<string, int>();
         var duplicates = new List<(int R, int C)>();
@@ -141,6 +148,66 @@ internal static class SheetChecker
         }
 
         return issues.OrderByDescending(i => i.Severity).ToList();
+    }
+
+    private static IEnumerable<SheetIssue> SpellingIssues(Grid g, int c, int dataStart)
+    {
+        var cells = Enumerable.Range(dataStart, Math.Max(0, g.Rows - dataStart))
+            .Where(r => !g.IsFormula(r, c) && g.Values[r, c] is string s && s.Trim().Length > 0)
+            .Select(r => (R: r, C: c, Text: ((string)g.Values[r, c]!).Trim()))
+            .ToList();
+        if (cells.Count < 3)
+        {
+            yield break;
+        }
+
+        var name = g.ColumnName(c, dataStart);
+        var spellings = cells.GroupBy(x => x.Text, StringComparer.Ordinal)
+            .Select(x => (Text: x.Key, Count: x.Count(), Cells: x.Select(p => (p.R, p.C)).ToList()))
+            .ToList();
+        if (spellings.Count > 300)
+        {
+            yield break;   // free text (notes, descriptions), not a list of names
+        }
+
+        var reported = 0;
+
+        // Same word, different capitals: "Beer" / "beer" / "BEER".
+        foreach (var group in spellings.GroupBy(x => x.Text.ToLowerInvariant()).Where(x => x.Count() > 1))
+        {
+            var ordered = group.OrderByDescending(x => x.Count).ToList();
+            var minority = ordered.Skip(1).SelectMany(x => x.Cells).ToList();
+            yield return Issue(2, $"Same value typed differently in \"{name}\": {string.Join(" / ", ordered.Select(x => x.Text))}",
+                $"Most rows use \"{ordered[0].Text}\". Totals by {name} may count these separately.", g, minority);
+            if (++reported >= 5)
+            {
+                yield break;
+            }
+        }
+
+        // Probable typos: a rare spelling one or two letters away from a common one.
+        var byLower = spellings.GroupBy(x => x.Text.ToLowerInvariant())
+            .Select(x => (Key: x.Key, Shown: x.OrderByDescending(y => y.Count).First().Text, Count: x.Sum(y => y.Count), Cells: x.SelectMany(y => y.Cells).ToList()))
+            .OrderByDescending(x => x.Count)
+            .ToList();
+        for (var i = 0; i < byLower.Count; i++)
+        {
+            for (var j = i + 1; j < byLower.Count; j++)
+            {
+                var common = byLower[i];
+                var rare = byLower[j];
+                var rareEnough = rare.Count <= 2 || rare.Count * 4 <= common.Count;
+                if (rareEnough && Fuzzy.IsTypo(rare.Key, common.Key))
+                {
+                    yield return Issue(2, $"Possible misspelling in \"{name}\": {rare.Shown} ({rare.Count} row(s))",
+                        $"Did you mean \"{common.Shown}\" ({common.Count} rows)? To fix: say \"change {rare.Shown} to {common.Shown}\".", g, rare.Cells);
+                    if (++reported >= 5)
+                    {
+                        yield break;
+                    }
+                }
+            }
+        }
     }
 
     private static SheetIssue Issue(int severity, string title, string detail, Grid g, List<(int R, int C)> cells) =>

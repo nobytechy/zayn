@@ -32,6 +32,7 @@ internal sealed record Filter(int Column, IReadOnlyList<string> Values);
 /// <param name="Ascending">Smallest first ("bottom 3", "worst").</param>
 /// <param name="Breakdown">The user asked to split the result up, even without saying by what.</param>
 /// <param name="Difference">A per-row computed measure, e.g. Profit = Sales − Cost (comes from the AI).</param>
+/// <param name="Guesses">Typos Zayn corrected to understand the question ("“masasa” as Msasa"), shown with the answer.</param>
 internal sealed record QueryPlan(
     Aggregate Aggregate,
     IReadOnlyList<int> Measures,
@@ -40,7 +41,8 @@ internal sealed record QueryPlan(
     int? Top,
     bool Ascending,
     bool Breakdown,
-    Difference? Difference = null);
+    Difference? Difference = null,
+    IReadOnlyList<string>? Guesses = null);
 
 /// <summary>A measure computed per row as Plus − Minus, e.g. Profit = Sales − Cost.</summary>
 internal sealed record Difference(string Name, int Plus, int Minus);
@@ -190,8 +192,9 @@ internal static class QueryEngine
 
         var breakdown = BreakdownWords.Any(w => text.Contains(" " + w + " "));
         var (top, ascending) = DetectTop(text);
-        var mentions = SheetLanguage.Columns(text, table);
-        var filters = SheetLanguage.Values(text, table);
+        var guesses = new List<string>();
+        var mentions = SheetLanguage.Columns(text, table, guesses);
+        var filters = SheetLanguage.Values(text, table, guesses);
 
         // "per branch", "by day": the column named after a grouping word is the split.
         int? groupBy = null;
@@ -237,7 +240,8 @@ internal static class QueryEngine
             }
         }
 
-        return new QueryPlan(aggregate.Value, measures, groupBy, filters, top, ascending, breakdown || top != null);
+        return new QueryPlan(aggregate.Value, measures, groupBy, filters, top, ascending, breakdown || top != null,
+            Guesses: guesses.Count > 0 ? guesses : null);
     }
 
     private static (int? Top, bool Ascending) DetectTop(string text)
@@ -262,8 +266,9 @@ internal static class QueryEngine
     {
         var text = SheetLanguage.Normalize(message);
         var words = text.Trim().Split(' ');
-        var filters = SheetLanguage.Values(text, table);
-        var mentions = SheetLanguage.Columns(text, table);
+        var guesses = new List<string>();
+        var filters = SheetLanguage.Values(text, table, guesses);
+        var mentions = SheetLanguage.Columns(text, table, guesses);
         var (top, ascending) = DetectTop(text);
 
         // A follow-up must LOOK like one: "what about…", "and…", "now by…", or a very short
@@ -305,6 +310,7 @@ internal static class QueryEngine
             Measures = measures,
             Top = top ?? last.Top,
             Ascending = top != null ? ascending : last.Ascending,
+            Guesses = guesses.Count > 0 ? guesses : null,
         };
     }
 
@@ -344,6 +350,12 @@ internal static class QueryEngine
         if (intro.Length > 0)
         {
             text.AppendLine(intro).AppendLine();
+        }
+
+        if (plan.Guesses is { Count: > 0 } guessed)
+        {
+            // Always say when Zayn corrected a typo, so a wrong guess is noticed at once.
+            text.AppendLine($"> I read {string.Join(", ", guessed)}.").AppendLine();
         }
 
         var what = Label(plan.Aggregate) + " " + (measures.Count == 0 ? "rows" : JoinNames(measures));
