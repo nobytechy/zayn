@@ -18,4 +18,10 @@ public static class AppInfo
     /// TODO: move to the client settings file once the installer exists.
     /// </summary>
     public const string SupportWhatsApp = "263774603865";
+
+    /// <summary>
+    /// The Zayn backend that holds the AI key. Development: on this PC (see backend/README.md).
+    /// TODO: the cloud address + per-device authentication once the backend is hosted.
+    /// </summary>
+    public const string BrainUrl = "http://127.0.0.1:8765";
 }

@@ -16,7 +16,8 @@ namespace Zayn.ExcelAddin.Ui;
 /// measures and paints every bubble itself. Double-buffering removes flicker.
 ///
 /// Layout is recalculated on every resize, so bubbles re-wrap when the pane gets wider or narrower.
-/// Right-click offers "Copy last answer" and "Copy conversation", since painted text can't be selected.
+/// Painted text can't be selected, so: double-click a bubble to copy it, or right-click for
+/// "Copy this message", "Copy last answer" and "Copy conversation".
 /// </remarks>
 internal sealed class ChatView : Panel
 {
@@ -31,6 +32,8 @@ internal sealed class ChatView : Panel
 
     private readonly List<Bubble> _bubbles = new();
     private readonly Timer _dotsTimer = new() { Interval = 350 };
+    private readonly ToolTip _toast = new();
+    private Bubble? _clicked;
     private Rectangle _thinkingBounds;
     private bool _thinking;
     private int _dots = 1;
@@ -50,6 +53,8 @@ internal sealed class ChatView : Panel
         };
 
         var menu = new ContextMenuStrip();
+        var copyThis = menu.Items.Add("Copy this message", null, (_, _) => Copy(_clicked?.Text));
+        menu.Opening += (_, _) => copyThis.Enabled = _clicked != null;
         menu.Items.Add("Copy last answer", null, (_, _) => Copy(_bubbles.LastOrDefault(b => !b.FromUser)?.Text));
         menu.Items.Add("Copy conversation", null, (_, _) =>
             Copy(string.Join(Environment.NewLine + Environment.NewLine,
@@ -86,6 +91,25 @@ internal sealed class ChatView : Panel
         }
     }
 
+    /// <summary>Remembers which bubble was right-clicked, for "Copy this message".</summary>
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        _clicked = BubbleAt(e.Location);
+    }
+
+    /// <summary>Double-click a bubble to copy its text.</summary>
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        var bubble = BubbleAt(e.Location);
+        if (bubble != null)
+        {
+            Copy(bubble.Text);
+            _toast.Show("Copied", this, e.Location.X + 12, e.Location.Y + 12, 900);
+        }
+    }
+
     protected override void OnResize(EventArgs eventargs)
     {
         base.OnResize(eventargs);
@@ -118,6 +142,7 @@ internal sealed class ChatView : Panel
         if (disposing)
         {
             _dotsTimer.Dispose();
+            _toast.Dispose();
             Font.Dispose();
         }
 
@@ -149,6 +174,13 @@ internal sealed class ChatView : Panel
 
         AutoScrollMinSize = new Size(0, y);
         Invalidate();
+    }
+
+    /// <summary>Screen point → bubble, allowing for the current scroll position.</summary>
+    private Bubble? BubbleAt(Point point)
+    {
+        var content = new Point(point.X - AutoScrollPosition.X, point.Y - AutoScrollPosition.Y);
+        return _bubbles.FirstOrDefault(b => b.Bounds.Contains(content));
     }
 
     private void ScrollToEnd() =>

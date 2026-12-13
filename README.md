@@ -12,7 +12,7 @@ An analyst and an auditor inside every spreadsheet.
 | Folder | What it is | Tech |
 |---|---|---|
 | `desktop-addin/` | Excel add-in for desktop Excel 2013 → Microsoft 365 | C#, .NET Framework 4.8, Excel-DNA |
-| `backend/` | API: sync, fraud rules, AI proxy | Python, FastAPI, Postgres |
+| `backend/` | AI brain (Gemini planner) now; sync and fraud rules next | Python, FastAPI |
 | `dashboard/` | Owner dashboard | React, TypeScript, Vite (Netlify) |
 | `shared/` | Contracts shared by all parts (event format, AI operations) | JSON Schema |
 | `docs/` | Setup notes and architecture decisions | Markdown |

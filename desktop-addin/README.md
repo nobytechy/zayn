@@ -63,6 +63,8 @@ desktop-addin/
    │  ├─ PhoneTools.cs         Zimbabwe numbers: check, find repeats, format to 263
    │  ├─ EditCommands.cs       "change A3 to 300", "change 50 to 3.5"
    │  ├─ SheetEditor.cs        the ONLY writer: preview, confirm, undo, attribution
+   │  ├─ SheetLanguage.cs      the sheet's own words: column names + values → meaning
+   │  └─ BrainClient.cs        asks the backend's AI for a plan (background thread)
    │  ├─ SheetReader.cs        active sheet → Grid (3 bulk COM reads, shared by skills)
    │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
    │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)

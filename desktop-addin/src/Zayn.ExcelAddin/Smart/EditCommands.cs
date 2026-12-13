@@ -31,6 +31,9 @@ internal static class EditCommands
     private static readonly Regex ReplaceValue = new(
         @"^\s*(?:please\s+)?(?:change|replace)\s+(?:all\s+)?(?:from\s+)?(?:the\s+)?(?<old>.+?)\s+(?:to|with|into)\s+(?<value>.+?)\s*[.!]?\s*$", Options);
 
+    private static readonly Regex ByMeaning = new(
+        @"^\s*(?:please\s+)?(?:change|set|update|make)\s+(?:the\s+)?(?<target>.+?)\s+(?:to|=|as)\s+(?<value>.+?)\s*[.!]?\s*$", Options);
+
     /// <returns>A reply when the message was an edit command; null when it wasn't one.</returns>
     public static string? TryHandle(string message, SheetData data, Table table)
     {
@@ -47,6 +50,21 @@ internal static class EditCommands
             if (column > 0 && row is >= 1 and <= 1_048_576)
             {
                 return ChangeCell(data, table, row, column, ParseValue(match.Groups["value"].Value));
+            }
+        }
+
+        // "change beer price to 1": a column (Price) + row values (Beer) = the cells to change.
+        match = ByMeaning.Match(message);
+        if (match.Success)
+        {
+            var target = SheetLanguage.Normalize(match.Groups["target"].Value);
+            var filters = SheetLanguage.Values(target, table);
+            var columns = SheetLanguage.Columns(target, table)
+                .Where(m => filters.All(f => f.Column != m.Column))
+                .Select(m => m.Column).Distinct().ToList();
+            if (columns.Count == 1 && filters.Count > 0)
+            {
+                return ChangeWhere(data, table, columns[0], filters, ParseValue(match.Groups["value"].Value));
             }
         }
 
@@ -81,6 +99,37 @@ internal static class EditCommands
         return result.StartsWith("Done", StringComparison.Ordinal)
             ? $"Changed {address} from {before} to {Display(value)}. Say \"undo\" to put it back."
             : result;
+    }
+
+    /// <summary>Changes one column in every row matching the filters ("Price" where Product is Beer).</summary>
+    private static string ChangeWhere(SheetData data, Table table, int column, List<Filter> filters, object value)
+    {
+        var g = table.Grid;
+        var rows = table.DataRows.Where(r => filters.All(f => table.Keeps(r, f))).ToList();
+        var where = string.Join(" and ", filters.Select(f => $"{table.Names[f.Column]} is {string.Join(" or ", f.Values)}"));
+        if (rows.Count == 0)
+        {
+            return $"I found no rows where {where}.";
+        }
+
+        var edits = rows.Select(r => new CellEdit(g.FirstRow + r, g.FirstColumn + column, value)).ToList();
+        var cells = string.Join(", ", rows.Take(8).Select(r => g.Address(r, column))) + (rows.Count > 8 ? " …" : string.Empty);
+        var change = new PendingChange(data.Sheet, $"{table.Names[column]} → {Display(value)} where {where}", edits);
+        var formulas = rows.Count(r => g.IsFormula(r, column));
+
+        if (rows.Count == 1 && formulas == 0)
+        {
+            var before = Shown(g, rows[0], column);
+            var result = SheetEditor.Apply(change);
+            return result.StartsWith("Done", StringComparison.Ordinal)
+                ? $"Changed {table.Names[column]} ({cells}) from {before} to {Display(value)}. Say \"undo\" to put it back."
+                : result;
+        }
+
+        SheetEditor.Pending = change;
+        var warning = formulas > 0 ? $"\n⚠ {formulas} of these cells hold formulas, which would stop calculating." : string.Empty;
+        return $"I'll set {table.Names[column]} to {Display(value)} in {rows.Count} row(s) where {where}: {cells}{warning}\n\n" +
+               "Reply \"yes\" to apply, or \"no\" to cancel.";
     }
 
     private static string ChangeByValue(SheetData data, Table table, object oldValue, object newValue)

@@ -23,8 +23,19 @@ namespace Zayn.ExcelAddin.Smart;
 /// Design rule: the AI may decide WHAT to do, but numbers are always calculated by Zayn's own
 /// code or by Excel, never "remembered" by an AI.
 /// </remarks>
+/// <summary>An answer now (Text), or a question to send to the AI brain in the background (Brain).</summary>
+internal sealed record AssistantResult(string? Text, BrainJob? Brain = null);
+
 internal static class Assistant
 {
+    private const int HistoryTurns = 12;
+
+    // Conversation memory: what the last calculation was, on which sheet, and the recent chat.
+    // This is what makes "what about Avondale?" mean "the same, but for Avondale".
+    private static readonly List<(string Role, string Text)> History = new();
+    private static QueryPlan? _lastPlan;
+    private static string? _lastSheet;
+
     public const string Greeting =
         "Hi, I'm Zayn. I work on the sheet you have open.\n\n" +
         "Try: \"what is this sheet?\", \"check my sheet\", \"breakdown for Msasa sales\", " +
@@ -35,7 +46,47 @@ internal static class Assistant
     private static readonly string[] No = { "no", "nope", "cancel", "stop", "dont", "don't", "leave" };
 
     /// <summary>Main thread only (skills read and write Excel).</summary>
-    public static string Reply(string message)
+    public static AssistantResult Reply(string message)
+    {
+        Remember("user", message);
+        var result = ReplyCore(message);
+        if (result.Text != null)
+        {
+            Remember("zayn", result.Text);
+        }
+
+        return result;
+    }
+
+    /// <summary>Turns the AI's answer into the final text, computed locally. Pure data: any thread.</summary>
+    public static string CompleteBrain(BrainJob job, BrainResult result)
+    {
+        string text;
+        if (result.Plan != null)
+        {
+            text = QueryEngine.Answer(result.Plan, job.Table, result.Intro);
+            _lastPlan = result.Plan;
+            _lastSheet = job.Sheet;
+        }
+        else
+        {
+            text = result.Reply ?? "I'm not sure how to answer that.";
+        }
+
+        Remember("zayn", text);
+        return text;
+    }
+
+    private static void Remember(string role, string text)
+    {
+        History.Add((role, text));
+        if (History.Count > HistoryTurns)
+        {
+            History.RemoveAt(0);
+        }
+    }
+
+    private static AssistantResult ReplyCore(string message)
     {
         var words = Words(message);
 
@@ -44,26 +95,26 @@ internal static class Assistant
         {
             if (words.Count <= 4 && words.Overlaps(Yes))
             {
-                return SheetEditor.Apply(pending);
+                return Say(SheetEditor.Apply(pending));
             }
 
             SheetEditor.Pending = null;   // anything else means the user moved on
             if (words.Count <= 4 && words.Overlaps(No))
             {
-                return "OK, I left everything as it was.";
+                return Say("OK, I left everything as it was.");
             }
         }
 
         // 2. Undo
         if (words.Contains("undo") && words.Count <= 4)
         {
-            return SheetEditor.Undo();
+            return Say(SheetEditor.Undo());
         }
 
         var data = SheetReader.ReadActiveSheet();
         if (data.Grid == null)
         {
-            return data.Note ?? "I couldn't read this sheet.";
+            return Say(data.Note ?? "I couldn't read this sheet.");
         }
 
         var table = new Table(data.Grid);
@@ -81,17 +132,17 @@ internal static class Assistant
             {
                 if (phone == null)
                 {
-                    return "I can't see a column of phone numbers on this sheet. Is there a header like \"Phone\" or \"Cell\"?";
+                    return Say("I can't see a column of phone numbers on this sheet. Is there a header like \"Phone\" or \"Cell\"?");
                 }
 
                 if (format)
                 {
                     var (change, preview) = PhoneTools.PrepareFormat(data.Sheet, table, phone);
                     SheetEditor.Pending = change;
-                    return preview;
+                    return Say(preview);
                 }
 
-                return PhoneTools.Check(table, phone);
+                return Say(PhoneTools.Check(table, phone));
             }
         }
 
@@ -99,7 +150,7 @@ internal static class Assistant
         var edit = EditCommands.TryHandle(message, data, table);
         if (edit != null)
         {
-            return edit;
+            return Say(edit);
         }
 
         // 5. What is this sheet?
@@ -107,38 +158,46 @@ internal static class Assistant
             words.Overlaps(new[] { "sheet", "data", "this", "kind", "list", "columns" }) &&
             !words.Overlaps(new[] { "total", "sum", "average", "how", "many", "per", "by" }))
         {
-            return ColumnProfiler.Describe(data.Sheet, table, profiles);
+            return Say(ColumnProfiler.Describe(data.Sheet, table, profiles));
         }
 
         // 6. Check my sheet
         if (words.Overlaps(new[] { "check", "mistake", "mistakes", "error", "errors", "wrong", "problem", "problems", "audit" }))
         {
             var result = Format(SheetChecker.CheckActiveSheet());
-            return phone != null
+            return Say(phone != null
                 ? result + "\n\nThere's a phone column too: say \"check phone numbers\" for a phone-specific check."
-                : result;
+                : result);
         }
 
         // 7. Greetings
         if (words.Overlaps(new[] { "hi", "hello", "hey", "morning", "afternoon", "evening" }) && words.Count <= 4)
         {
-            return Greeting;
+            return Say(Greeting);
         }
 
-        // 8. Calculations
+        // 8. Calculations the sheet's own words can express
         var plan = QueryEngine.Parse(message, table);
+
+        // 9. Follow-ups: "what about Avondale?" adjusts the last calculation on this sheet
+        if (plan == null && _lastPlan != null && _lastSheet == data.Sheet)
+        {
+            plan = QueryEngine.ParseFollowUp(message, table, _lastPlan);
+        }
+
         if (plan != null)
         {
-            return QueryEngine.Answer(plan, table);
+            _lastPlan = plan;
+            _lastSheet = data.Sheet;
+            return Say(QueryEngine.Answer(plan, table));
         }
 
-        return "I didn't catch that one yet. I can:\n" +
-               "  • describe this sheet: \"what is this sheet?\"\n" +
-               "  • find mistakes: \"check my sheet\", \"check phone numbers\"\n" +
-               "  • calculate: \"total sales per branch\", \"breakdown for Msasa sales\", \"top 3 products\"\n" +
-               "  • change cells: \"change A3 to 300\", \"change 50 to 3.5\", \"format numbers to 263\", \"undo\"\n\n" +
-               "Harder questions will work once my AI brain is connected.";
+        // 10. Everything else: ask the AI brain (in the background; Excel stays responsive)
+        var lastPlan = _lastSheet == data.Sheet ? _lastPlan : null;
+        return new AssistantResult(null, new BrainJob(message, data.Sheet, table, profiles, History.ToList(), lastPlan));
     }
+
+    private static AssistantResult Say(string text) => new(text);
 
     private static string Format(CheckResult result)
     {

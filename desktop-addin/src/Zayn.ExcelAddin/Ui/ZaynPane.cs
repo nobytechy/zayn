@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using ExcelDna.Integration;
 using Zayn.ExcelAddin.Diagnostics;
@@ -200,30 +201,54 @@ public sealed class ZaynPane : UserControl
 
         ExcelAsyncUtil.QueueAsMacro(() =>
         {
-            string reply;
+            AssistantResult result;
             try
             {
-                reply = Assistant.Reply(text);
+                result = Assistant.Reply(text);   // main thread: may read/write the sheet
             }
             catch (COMException ex) when (Excel.ExcelBusy.IsBusy(ex))
             {
-                reply = Excel.ExcelBusy.UserMessage;
+                result = new AssistantResult(Excel.ExcelBusy.UserMessage);
             }
             catch (Exception ex)
             {
                 Log.Error("Chat reply failed", ex);
-                reply = "Sorry, something went wrong on my side. It's been logged.";
+                result = new AssistantResult("Sorry, something went wrong on my side. It's been logged.");
             }
 
-            OnUiThread(() =>
+            if (result.Brain is { } job)
             {
-                _thinkingDelay.Stop();
-                _chat.Thinking = false;
-                _chat.Add(reply, fromUser: false);
-                SetBusy(false);
-                _input.Focus();
-            });
+                // The AI can take a second or two. Wait on a background thread so Excel never
+                // freezes; the thinking dots show meanwhile. The job holds plain data only, no COM.
+                Task.Run(async () =>
+                {
+                    string reply;
+                    try
+                    {
+                        reply = Assistant.CompleteBrain(job, await BrainClient.AskAsync(job).ConfigureAwait(false));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Brain answer failed", ex);
+                        reply = "Sorry, my AI brain hit a problem. It's been logged.";
+                    }
+
+                    OnUiThread(() => Finish(reply));
+                });
+                return;
+            }
+
+            OnUiThread(() => Finish(result.Text ?? string.Empty));
         });
+    }
+
+    private void Finish(string reply)
+    {
+        _thinkingDelay.Stop();
+        _chat.Thinking = false;
+        _chat.Add(reply, fromUser: false);
+        SetBusy(false);
+        _input.Focus();
     }
 
     private void SetBusy(bool busy)

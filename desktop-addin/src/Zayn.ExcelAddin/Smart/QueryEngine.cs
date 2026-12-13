@@ -31,6 +31,7 @@ internal sealed record Filter(int Column, IReadOnlyList<string> Values);
 /// <param name="Top">Show only the first N groups ("top 3").</param>
 /// <param name="Ascending">Smallest first ("bottom 3", "worst").</param>
 /// <param name="Breakdown">The user asked to split the result up, even without saying by what.</param>
+/// <param name="Difference">A per-row computed measure, e.g. Profit = Sales − Cost (comes from the AI).</param>
 internal sealed record QueryPlan(
     Aggregate Aggregate,
     IReadOnlyList<int> Measures,
@@ -38,7 +39,11 @@ internal sealed record QueryPlan(
     IReadOnlyList<Filter> Filters,
     int? Top,
     bool Ascending,
-    bool Breakdown);
+    bool Breakdown,
+    Difference? Difference = null);
+
+/// <summary>A measure computed per row as Plus − Minus, e.g. Profit = Sales − Cost.</summary>
+internal sealed record Difference(string Name, int Plus, int Minus);
 
 /// <summary>A sheet seen as a table: optional header row, named columns, typed values, its own vocabulary.</summary>
 internal sealed class Table
@@ -171,7 +176,7 @@ internal static class QueryEngine
     /// </summary>
     public static QueryPlan? Parse(string message, Table table)
     {
-        var text = Normalize(message);
+        var text = SheetLanguage.Normalize(message);
 
         Aggregate? aggregate = null;
         foreach (var (agg, words) in AggregateWords)
@@ -185,33 +190,8 @@ internal static class QueryEngine
 
         var breakdown = BreakdownWords.Any(w => text.Contains(" " + w + " "));
         var (top, ascending) = DetectTop(text);
-
-        // Columns the question names, and where in the question.
-        var mentions = new List<(int Column, int Position)>();
-        for (var c = 0; c < table.Names.Count; c++)
-        {
-            var position = FindColumn(text, table.Names[c], table.Grid.FirstColumn + c);
-            if (position >= 0)
-            {
-                mentions.Add((c, position));
-            }
-        }
-
-        // Values the question names: "Msasa" → Branch = Msasa. Longer values first, so
-        // "Wine Red" wins over "Wine" when both exist.
-        var filters = new List<Filter>();
-        var columnNames = new HashSet<string>(table.Names.Select(Normalize).Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase);
-        for (var c = 0; c < table.Names.Count; c++)
-        {
-            var hits = table.Vocabulary(c)
-                .Where(v => v.Length >= 2 && !columnNames.Contains(Normalize(v).Trim()) && text.Contains(" " + Normalize(v).Trim() + " "))
-                .OrderByDescending(v => v.Length)
-                .ToList();
-            if (hits.Count > 0)
-            {
-                filters.Add(new Filter(c, hits));
-            }
-        }
+        var mentions = SheetLanguage.Columns(text, table);
+        var filters = SheetLanguage.Values(text, table);
 
         // "per branch", "by day": the column named after a grouping word is the split.
         int? groupBy = null;
@@ -273,46 +253,70 @@ internal static class QueryEngine
         return (n, ascending);
     }
 
-    /// <summary>Lower-case, punctuation to spaces, padded: " give me breakdown for msasa sales ".</summary>
-    private static string Normalize(string text) =>
-        " " + Regex.Replace(text.ToLowerInvariant(), @"[^\p{L}\p{N} ]", " ").Replace("  ", " ") + " ";
-
-    /// <summary>Finds "sales" for header "Sales", also plurals and "column c".</summary>
-    private static int FindColumn(string text, string name, int absoluteColumn)
+    /// <summary>
+    /// Follow-ups: "what about Avondale?", "and for beer?", "now by product". The new message
+    /// names only what changes; everything else is kept from the last plan.
+    /// </summary>
+    /// <returns>The adjusted plan, or null if the message doesn't look like a follow-up.</returns>
+    public static QueryPlan? ParseFollowUp(string message, Table table, QueryPlan last)
     {
-        var letters = CellText.ColumnLetters(absoluteColumn).ToLowerInvariant();
-        var byLetter = text.IndexOf(" column " + letters + " ", StringComparison.Ordinal);
-        if (byLetter >= 0)
+        var text = SheetLanguage.Normalize(message);
+        var words = text.Trim().Split(' ');
+        var filters = SheetLanguage.Values(text, table);
+        var mentions = SheetLanguage.Columns(text, table);
+        var (top, ascending) = DetectTop(text);
+
+        // A follow-up must LOOK like one: "what about…", "and…", "now by…", or a very short
+        // message naming a value ("Avondale?"). Otherwise a new question like "which branch is
+        // performing well?" would be wrongly glued onto the previous one.
+        var starters = new[] { " what about ", " how about ", " and ", " same for ", " now ", " also ", " instead ", " only " };
+        var startsLikeFollowUp = starters.Any(w => text.StartsWith(w, StringComparison.Ordinal));
+        var shortWithValue = words.Length <= 4 && filters.Count > 0;
+        if (!startsLikeFollowUp && !shortWithValue)
         {
-            return byLetter;
+            return null;
         }
 
-        if (name.StartsWith("column ", StringComparison.Ordinal))
+        if (filters.Count == 0 && mentions.Count == 0 && top == null)
         {
-            return -1;   // no header: only "column X" can refer to it
+            return null;
         }
 
-        var key = Normalize(name).Trim();
-        if (key.Length < 2)
+        // New values replace the old filter on the same column; other filters stay.
+        var merged = last.Filters.Where(f => filters.All(n => n.Column != f.Column)).Concat(filters).ToList();
+
+        // "now by product": a newly named text column becomes the split.
+        var groupBy = last.GroupBy;
+        var textColumn = mentions.Where(m => !table.IsNumeric(m.Column) && filters.All(f => f.Column != m.Column))
+            .OrderBy(m => m.Position).Select(m => (int?)m.Column).FirstOrDefault();
+        if (textColumn != null)
         {
-            return -1;
+            groupBy = textColumn;
         }
 
-        foreach (var variant in new[] { key, key + "s", key.TrimEnd('s') })
-        {
-            var at = text.IndexOf(" " + variant + " ", StringComparison.Ordinal);
-            if (at >= 0)
-            {
-                return at;
-            }
-        }
+        // "and Qty?": a newly named number column becomes the measure.
+        var numbers = mentions.Where(m => table.IsNumeric(m.Column)).Select(m => m.Column).ToList();
+        var measures = numbers.Count > 0 ? numbers : last.Measures;
 
-        return -1;
+        return last with
+        {
+            Filters = merged,
+            GroupBy = groupBy == null || merged.Any(f => f.Column == groupBy) ? (last.Breakdown ? null : groupBy) : groupBy,
+            Measures = measures,
+            Top = top ?? last.Top,
+            Ascending = top != null ? ascending : last.Ascending,
+        };
     }
 
     // ───────────────────────────── calculating ─────────────────────────────
 
-    public static string Answer(QueryPlan plan, Table table)
+    /// <summary>
+    /// Something to calculate on: a real column, or a computed one like Profit = Sales − Cost.
+    /// Column is set only for real columns (used to suggest an Excel formula).
+    /// </summary>
+    private sealed record Measure(string Name, Func<int, double?> Value, Func<int, bool> IsTextNumber, int? Column);
+
+    public static string Answer(QueryPlan plan, Table table, string intro = "")
     {
         var rows = table.DataRows.Where(r => plan.Filters.All(f => table.Keeps(r, f))).ToList();
         var filterText = FilterText(plan, table);
@@ -328,13 +332,7 @@ internal static class QueryEngine
             used.Add(g);
         }
 
-        var measures = plan.Measures.Count > 0
-            ? plan.Measures.ToList()
-            : plan.Aggregate == Aggregate.Count
-                ? new List<int>()
-                : Enumerable.Range(0, table.Grid.Columns).Where(c => !used.Contains(c) && table.IsDefaultMeasure(c))
-                    .OrderByDescending(table.IsMoney).ToList();   // rank by Sales before Qty
-
+        var measures = BuildMeasures(plan, table, used);
         if (plan.Aggregate != Aggregate.Count && measures.Count == 0)
         {
             return "I couldn't find a column of numbers to calculate on. Which one do you mean? (e.g. \"total of Sales\")";
@@ -343,14 +341,20 @@ internal static class QueryEngine
         var group = plan.GroupBy ?? (plan.Breakdown ? PickGroup(table, rows, used) : null);
         var skipped = 0;
         var text = new StringBuilder();
-        var what = Label(plan.Aggregate) + " " + (measures.Count == 0 ? "rows" : JoinNames(table, measures));
+        if (intro.Length > 0)
+        {
+            text.AppendLine(intro).AppendLine();
+        }
+
+        var what = Label(plan.Aggregate) + " " + (measures.Count == 0 ? "rows" : JoinNames(measures));
+        var firstColumn = measures.Count > 0 ? measures[0].Column : null;
 
         if (group is int split)
         {
             var groups = rows
                 .Where(r => table.Text(r, split).Length > 0)
                 .GroupBy(r => table.Text(r, split), StringComparer.OrdinalIgnoreCase)
-                .Select(x => (Key: x.Key, Values: Values(plan.Aggregate, table, x.ToList(), measures, ref skipped)))
+                .Select(x => (Key: x.Key, Values: Values(plan.Aggregate, x.ToList(), measures, table, ref skipped)))
                 .Where(x => x.Values[0].HasValue)
                 .ToList();
 
@@ -360,7 +364,7 @@ internal static class QueryEngine
 
             var shown = groups.Take(plan.Top ?? MaxGroupsShown).ToList();
             var grandTotal = plan.Aggregate == Aggregate.Sum || plan.Aggregate == Aggregate.Count
-                ? Values(plan.Aggregate, table, rows, measures, ref skipped)
+                ? Values(plan.Aggregate, rows, measures, table, ref skipped)
                 : null;
 
             var topText = plan.Top is int n ? (plan.Ascending ? $"bottom {n} " : $"top {n} ") : string.Empty;
@@ -368,7 +372,7 @@ internal static class QueryEngine
             foreach (var x in shown)
             {
                 var share = grandTotal?[0] is double all && all != 0 ? $"  ({x.Values[0]!.Value / all:P0})" : string.Empty;
-                text.AppendLine($"  {x.Key}: {ValuesText(table, measures, x.Values)}{share}");
+                text.AppendLine($"  {x.Key}: {ValuesText(measures, x.Values)}{share}");
             }
 
             if (groups.Count > shown.Count)
@@ -378,12 +382,21 @@ internal static class QueryEngine
 
             if (grandTotal != null)
             {
-                text.AppendLine($"  All: {ValuesText(table, measures, grandTotal)}");
+                text.AppendLine($"  All: {ValuesText(measures, grandTotal)}");
             }
 
-            if (shown.Count > 0)
+            // The quick insight a manager wants first: who leads, who trails, by how much.
+            if (groups.Count >= 2 && plan.Top == null)
             {
-                var example = Formula(plan, table, measures.Count > 0 ? measures[0] : -1, (split, shown[0].Key));
+                var best = groups.OrderByDescending(x => x.Values[0]!.Value).First();
+                var worst = groups.OrderBy(x => x.Values[0]!.Value).First();
+                var gap = best.Values[0]!.Value - worst.Values[0]!.Value;
+                text.AppendLine().AppendLine($"Best: {best.Key} · Weakest: {worst.Key} · Gap: {Format(gap)}");
+            }
+
+            if (shown.Count > 0 && firstColumn is int fc)
+            {
+                var example = Formula(plan, table, fc, (split, shown[0].Key));
                 if (example != null)
                 {
                     text.AppendLine().Append($"Same in Excel ({shown[0].Key}): ").AppendLine(example);
@@ -392,10 +405,10 @@ internal static class QueryEngine
         }
         else
         {
-            var values = Values(plan.Aggregate, table, rows, measures, ref skipped);
-            text.AppendLine($"{what}{filterText}: {ValuesText(table, measures, values)}");
-            var example = Formula(plan, table, measures.Count > 0 ? measures[0] : -1, null);
-            if (example != null)
+            var values = Values(plan.Aggregate, rows, measures, table, ref skipped);
+            text.AppendLine($"{what}{filterText}: {ValuesText(measures, values)}");
+            var example = Formula(plan, table, firstColumn ?? -1, null);
+            if (example != null && plan.Difference == null)
             {
                 text.Append("Same in Excel: ").AppendLine(example);
             }
@@ -412,6 +425,42 @@ internal static class QueryEngine
         }
 
         return text.ToString().TrimEnd();
+    }
+
+    private static List<Measure> BuildMeasures(QueryPlan plan, Table table, HashSet<int> used)
+    {
+        Measure FromColumn(int c) => new(
+            table.Names[c],
+            r => table.Number(r, c),
+            r => table.Grid.Values[r, c] is string s && s.Trim().Length > 0,
+            c);
+
+        if (plan.Difference is { } d)
+        {
+            return new List<Measure>
+            {
+                new(d.Name,
+                    r => table.Number(r, d.Plus) is double p && table.Number(r, d.Minus) is double m ? p - m : null,
+                    _ => false,
+                    null),
+            };
+        }
+
+        if (plan.Measures.Count > 0)
+        {
+            return plan.Measures.Select(FromColumn).ToList();
+        }
+
+        if (plan.Aggregate == Aggregate.Count)
+        {
+            return new List<Measure>();
+        }
+
+        return Enumerable.Range(0, table.Grid.Columns)
+            .Where(c => !used.Contains(c) && table.IsDefaultMeasure(c))
+            .OrderByDescending(table.IsMoney)                    // rank by Sales before Qty
+            .Select(FromColumn)
+            .ToList();
     }
 
     /// <summary>
@@ -440,7 +489,7 @@ internal static class QueryEngine
     }
 
     /// <summary>One result per measure (or a row count when there are no measures).</summary>
-    private static double?[] Values(Aggregate aggregate, Table table, List<int> rows, List<int> measures, ref int skipped)
+    private static double?[] Values(Aggregate aggregate, List<int> rows, List<Measure> measures, Table table, ref int skipped)
     {
         if (measures.Count == 0)
         {
@@ -450,30 +499,36 @@ internal static class QueryEngine
         var results = new double?[measures.Count];
         for (var i = 0; i < measures.Count; i++)
         {
-            results[i] = Compute(aggregate, table, rows, measures[i], ref skipped);
+            results[i] = Compute(aggregate, rows, measures[i], ref skipped);
         }
 
         return results;
     }
 
-    private static double? Compute(Aggregate aggregate, Table table, List<int> rows, int measure, ref int skipped)
+    private static double? Compute(Aggregate aggregate, List<int> rows, Measure measure, ref int skipped)
     {
-        if (aggregate == Aggregate.Count)
-        {
-            return rows.Count(r => !table.Grid.IsEmpty(r, measure));
-        }
-
         var numbers = new List<double>();
+        var filled = 0;
         foreach (var r in rows)
         {
-            if (table.Number(r, measure) is double d)
+            if (measure.Value(r) is double d)
             {
                 numbers.Add(d);
+                filled++;
             }
-            else if (table.Grid.Values[r, measure] is string s && s.Trim().Length > 0)
+            else if (measure.IsTextNumber(r))
             {
-                skipped++;
+                filled++;
+                if (aggregate != Aggregate.Count)
+                {
+                    skipped++;
+                }
             }
+        }
+
+        if (aggregate == Aggregate.Count)
+        {
+            return filled;
         }
 
         if (numbers.Count == 0)
@@ -499,20 +554,20 @@ internal static class QueryEngine
             : " for " + string.Join(" and ", plan.Filters.Select(f =>
                 string.Join(" or ", f.Values) + (plan.Filters.Count > 1 ? $" ({table.Names[f.Column]})" : string.Empty)));
 
-    private static string JoinNames(Table table, List<int> columns)
+    private static string JoinNames(List<Measure> measures)
     {
-        var names = columns.Select(c => table.Names[c]).ToList();
+        var names = measures.Select(m => m.Name).ToList();
         return names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
     }
 
-    private static string ValuesText(Table table, List<int> measures, double?[] values)
+    private static string ValuesText(List<Measure> measures, double?[] values)
     {
         if (measures.Count <= 1)
         {
             return values[0].HasValue ? Format(values[0]!.Value) : "–";
         }
 
-        return string.Join(" · ", measures.Select((c, i) => $"{table.Names[c]} {(values[i].HasValue ? Format(values[i]!.Value) : "–")}"));
+        return string.Join(" · ", measures.Select((m, i) => $"{m.Name} {(values[i].HasValue ? Format(values[i]!.Value) : "–")}"));
     }
 
     private static string Label(Aggregate aggregate) => aggregate switch
