@@ -18,7 +18,8 @@ internal static class Assistant
 {
     public const string Greeting =
         "Hi, I'm Zayn. I work on the sheet you have open.\n\n" +
-        "Try: \"check my sheet\", \"what's the total\", or \"total sales per branch\".";
+        "Try: \"check my sheet\", \"what's the total\", \"total sales per branch\", " +
+        "\"breakdown for Msasa sales\" or \"top 3 products\".";
 
     /// <summary>Main thread only (skills read Excel).</summary>
     public static string Reply(string message)
@@ -51,7 +52,8 @@ internal static class Assistant
 
         return "I didn't catch that one yet. I can:\n" +
                "  • check this sheet for mistakes: \"check my sheet\"\n" +
-               "  • calculate: \"total\", \"average price\", \"total sales per branch\", \"how many rows\"\n\n" +
+               "  • calculate: \"total\", \"average price\", \"total sales per branch\", \"how many rows\"\n" +
+               "  • filter and split using the sheet's own words: \"breakdown for Msasa sales\", \"beer sales by branch\", \"top 3 products\"\n\n" +
                "Harder questions will work once my AI brain is connected.";
     }
 
