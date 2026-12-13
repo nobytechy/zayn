@@ -1,0 +1,173 @@
+"""Sync and dashboard API: a PC pairs, sends its signed journal; the owner sees the result.
+
+Journal lines are built here exactly as the add-in signs them, so these tests also pin the
+contract between Evidence/JournalStore.cs and app/sync.py.
+"""
+import base64
+import json
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import security
+
+KEY = b"k" * 32
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'zayn.db'}")
+    monkeypatch.setenv("ZAYN_SECRET_FILE", str(tmp_path / "secret"))
+    monkeypatch.setenv("OWNER_PASSWORD", "owner-pass")
+    monkeypatch.setenv("ZAYN_FAKE_BRAIN", "1")
+    from app.main import app
+    with TestClient(app) as c:
+        yield c
+
+
+def owner(client) -> dict:
+    token = client.post("/v1/owner/login", json={"password": "owner-pass"}).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def pair(client, branch="Msasa") -> dict:
+    code = client.post("/v1/owner/pairing-codes", json={"branch": branch}, headers=owner(client)).json()["code"]
+    r = client.post("/v1/pair", json={"code": code, "machine": "MSASA-TILL", "user": "clerk", "version": "0.25.0",
+                                      "journal_key": base64.b64encode(KEY).decode()})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+class Journal:
+    """Signs lines like the add-in: HMAC(key, previous + '\\n' + line)."""
+
+    def __init__(self, key=KEY):
+        self.key, self.prev, self.seq, self.lines = key, security.GENESIS, 0, []
+
+    def add(self, **fields) -> dict:
+        self.seq += 1
+        line = json.dumps({"seq": self.seq, "at": "2026-12-13T21:00:00.1234567+02:00", **fields}, separators=(",", ":"))
+        h = security.sign(self.key, self.prev, line)
+        self.prev = h
+        entry = {"seq": self.seq, "line": line, "hash": h}
+        self.lines.append(entry)
+        return entry
+
+    @property
+    def epoch(self):
+        return self.lines[0]["hash"]
+
+
+def a_session(j: Journal, level="Alert", workbook="Salaries.xlsx", session="s1"):
+    j.add(type="zayn-start", version="0.25.0")
+    j.add(type="session-start", session=session, workbookId="wb_" + "a" * 32, workbook=workbook, path="C:\\pay\\" + workbook,
+          user="clerk", machine="MSASA-TILL")
+    j.add(type="edit", session=session, sheet="Salaries", cell="B5", **{"from": "480", "to": "900"})
+    j.add(type="session-end", session=session, level=level, findings=1, newEntries=3, saveStatus="saved",
+          report="Gross for \"Nyasha Phiri\": 480 → 900 (+88%)", workbookId="wb_" + "a" * 32)
+
+
+def test_a_paired_pc_syncs_and_the_owner_sees_it(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)
+
+    r = client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.25.0", "entries": j.lines}, headers=pc).json()
+    assert r == {"accepted_through": 4, "expected_seq": 5, "problem": None}
+
+    o = owner(client)
+    overview = client.get("/v1/owner/overview", headers=o).json()
+    assert overview["headline"] == "1 alert needs you"
+    assert overview["pcs"] == 1 and overview["pcs_online"] == 1
+    events = client.get("/v1/owner/events", headers=o).json()
+    assert events[0]["title"] == "Salaries.xlsx on MSASA-TILL (Msasa): 1 change to existing data"
+    session = client.get(f"/v1/owner/sessions/{events[0]['session_id']}", headers=o).json()
+    assert "480 → 900" in session["report"] and session["user"] == "clerk" and session["level"] == "Alert"
+    books = client.get("/v1/owner/workbooks", headers=o).json()
+    assert books[0]["name"] == "Salaries.xlsx" and books[0]["alerts"] == 1
+
+
+def test_resending_after_a_dropped_connection_changes_nothing(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)
+    client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines}, headers=pc)
+    again = client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines}, headers=pc).json()
+    assert again["accepted_through"] == 4 and again["problem"] is None
+    assert len(client.get("/v1/owner/events", headers=owner(client)).json()) == 1
+
+
+def test_a_record_changed_after_it_was_sent_is_an_alert(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)
+    client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines}, headers=pc)
+
+    forged = Journal()               # same key, rewritten history: 900 became 500
+    forged.add(type="zayn-start", version="0.25.0")
+    forged.lines[0]["hash"] = "0" * 64
+    r = client.post("/v1/sync", json={"epoch": j.epoch, "entries": [forged.lines[0]]}, headers=pc).json()
+    assert "changed after it was sent" in r["problem"]
+    titles = [e["title"] for e in client.get("/v1/owner/events", headers=owner(client)).json()]
+    assert any("was changed after it was sent" in t for t in titles)
+
+
+def test_a_forged_signature_is_refused(client):
+    pc = pair(client)
+    j = Journal(key=b"someone-elses-key-0123456789abcd")
+    j.add(type="zayn-start")
+    r = client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines}, headers=pc).json()
+    assert r["accepted_through"] == 0 and "signature" in r["problem"]
+
+
+def test_a_gap_asks_for_the_missing_entries(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)
+    r = client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines[2:]}, headers=pc).json()
+    assert r["accepted_through"] == 0 and r["expected_seq"] == 1
+
+
+def test_a_restarted_journal_is_an_alert_and_the_old_records_are_kept(client):
+    pc = pair(client)
+    first = Journal()
+    a_session(first)
+    client.post("/v1/sync", json={"epoch": first.epoch, "entries": first.lines}, headers=pc)
+
+    second = Journal()               # the PC's journal was wiped: it starts at 1 again
+    second.add(type="journal-problem", problem="journal has 0 entries but Zayn had written 4: entries deleted")
+    r = client.post("/v1/sync", json={"epoch": second.epoch, "entries": second.lines}, headers=pc).json()
+    assert r["accepted_through"] == 1
+    titles = [e["title"] for e in client.get("/v1/owner/events", headers=owner(client)).json()]
+    assert any("were restarted" in t for t in titles) and any("tampered with" in t for t in titles)
+
+
+def test_a_pairing_code_works_once(client):
+    code = client.post("/v1/owner/pairing-codes", json={}, headers=owner(client)).json()["code"]
+    body = {"code": code, "machine": "PC", "user": "u", "version": "1", "journal_key": base64.b64encode(KEY).decode()}
+    assert client.post("/v1/pair", json=body).status_code == 200
+    assert client.post("/v1/pair", json=body).status_code == 403
+
+
+def test_nothing_without_the_right_credentials(client):
+    assert client.get("/v1/owner/overview").status_code == 401
+    assert client.post("/v1/owner/login", json={"password": "wrong"}).status_code == 401
+    assert client.post("/v1/sync", json={"epoch": "", "entries": []}, headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_a_switched_off_pc_cannot_sync(client):
+    pc = pair(client)
+    o = owner(client)
+    device = client.get("/v1/owner/devices", headers=o).json()[0]
+    client.patch(f"/v1/owner/devices/{device['id']}", json={"active": False, "name": "Msasa till"}, headers=o)
+    assert client.post("/v1/sync", json={"epoch": "", "entries": []}, headers=pc).status_code == 401
+
+
+def test_times_keep_their_time_zone(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)                      # written at 21:00 Zimbabwe time (+02:00)
+    client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines}, headers=pc)
+    session = client.get("/v1/owner/sessions", headers=owner(client)).json()[0]
+    assert session["opened_at"].startswith("2026-12-13T19:00:00")   # = 19:00 UTC

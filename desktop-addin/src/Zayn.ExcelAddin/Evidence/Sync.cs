@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+using Zayn.ExcelAddin.Diagnostics;
+
+namespace Zayn.ExcelAddin.Evidence;
+
+/// <summary>
+/// Sends the journal to the owner's dashboard: offline-first, in the background, never in the way.
+/// </summary>
+/// <remarks>
+/// - Pairing: the owner makes a one-time code in the dashboard; Help → "Connect to the owner's
+///   dashboard" on this PC sends it with this PC's journal key. The server answers with a device
+///   token, kept encrypted for this Windows user (DPAPI).
+/// - Every 2 minutes (and 15 s after Excel starts): the signed lines the server hasn't got yet,
+///   in batches. No internet? Nothing is lost: the journal waits on disk and goes next time.
+/// - Each sync is also a heartbeat, so the dashboard can show "this PC went quiet".
+/// - Runs on a background thread and only reads files: Excel never waits for the network.
+/// </remarks>
+internal static class Sync
+{
+    private const int Batch = 500;
+    private const int MaxBatchesPerRun = 20;
+    private const string StateKey = @"Software\Zayn\Sync";
+    private static readonly TimeSpan Every = TimeSpan.FromMinutes(2);
+    private static readonly byte[] Entropy = { 0x5A, 0x61, 0x79, 0x6E, 0x2E, 0x44, 0x31 };   // "Zayn.D1"
+    private static readonly JavaScriptSerializer Json = new() { MaxJsonLength = int.MaxValue };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static Timer? _timer;
+    private static int _running;
+
+    private static string DeviceFile =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Zayn", "device.dat");
+
+    public static bool IsPaired => Load() != null;
+
+    public static void Start()
+    {
+        _timer = new Timer(_ => Run(), null, TimeSpan.FromSeconds(15), Every);
+    }
+
+    public static void Stop()
+    {
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    // ───────────────────────────── pairing ─────────────────────────────
+
+    /// <summary>Connects this PC with the owner's code. Returns a message for the person pairing.</summary>
+    public static string Pair(string code)
+    {
+        if (Journal.Key is not { } key)
+        {
+            return "Zayn's records aren't running on this PC, so it can't be connected. Check the logs.";
+        }
+
+        try
+        {
+            var body = Json.Serialize(new Dictionary<string, object>
+            {
+                ["code"] = code.Trim().ToUpperInvariant(),
+                ["machine"] = Environment.MachineName,
+                ["user"] = Environment.UserName,
+                ["version"] = AppInfo.Version,
+                ["journal_key"] = Convert.ToBase64String(key),
+            });
+            using var response = Post("/v1/pair", body, token: null);
+            var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode)
+            {
+                return response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                    ? "That code didn't work (wrong, used, or expired). Ask the owner for a new one."
+                    : $"The dashboard said no (HTTP {(int)response.StatusCode}). Try again later.";
+            }
+
+            var answer = Json.Deserialize<Dictionary<string, object>>(text);
+            Save((string)answer["device_id"], (string)answer["token"]);
+            SetSynced(string.Empty, 0);
+            Log.Info("Sync: this PC is now paired");
+            ThreadPool.QueueUserWorkItem(_ => Run());
+            return "✅ Connected. Zayn on this PC now reports to the owner's dashboard.";
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Sync: pairing failed", ex);
+            return "Couldn't reach the owner's dashboard. Check the internet connection and try again.";
+        }
+    }
+
+    // ───────────────────────────── syncing ─────────────────────────────
+
+    /// <summary>One sync run: everything new, in batches; or just a heartbeat. Never throws, never overlaps.</summary>
+    public static void Run()
+    {
+        if (Interlocked.Exchange(ref _running, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Load() is not { } device || Journal.Store is not { } store)
+            {
+                return;
+            }
+
+            for (var i = 0; i < MaxBatchesPerRun; i++)
+            {
+                var (epoch, synced) = Synced();
+                var (currentEpoch, lines) = store.ReadSigned(synced, Batch);
+                if (epoch.Length > 0 && currentEpoch != epoch)
+                {
+                    // The journal was restarted (damaged records moved aside): send the new chain from its start.
+                    (currentEpoch, lines) = store.ReadSigned(0, Batch);
+                }
+                var body = Json.Serialize(new Dictionary<string, object>
+                {
+                    ["epoch"] = currentEpoch,
+                    ["version"] = AppInfo.Version,
+                    ["machine"] = Environment.MachineName,
+                    ["user"] = Environment.UserName,
+                    ["entries"] = lines.Select(l => new Dictionary<string, object> { ["seq"] = l.Seq, ["line"] = l.Json, ["hash"] = l.Hash }).ToList(),
+                });
+
+                using var response = Post("/v1/sync", body, device.Token);
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    Log.Warn("Sync: the dashboard no longer accepts this PC (switched off by the owner?)");
+                    return;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    Log.Warn($"Sync: dashboard returned HTTP {(int)response.StatusCode}");
+                    return;
+                }
+
+                var answer = Json.Deserialize<Dictionary<string, object>>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+                var accepted = Convert.ToInt64(answer["accepted_through"], System.Globalization.CultureInfo.InvariantCulture);
+                SetSynced(currentEpoch, accepted);
+                if (answer.TryGetValue("problem", out var problem) && problem is string p && p.Length > 0)
+                {
+                    Log.Warn("Sync: the dashboard reported a problem with the records (the owner sees it)");   // never the details
+                    return;
+                }
+
+                if (lines.Count < Batch)
+                {
+                    return;   // caught up
+                }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException)
+        {
+            Log.Debug("Sync: offline, will try again");   // normal: no internet right now
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Sync failed", ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _running, 0);
+        }
+    }
+
+    private static HttpResponseMessage Post(string path, string json, string? token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, AppInfo.CloudUrl + path)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        if (token != null)
+        {
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
+
+        return Http.SendAsync(request).GetAwaiter().GetResult();
+    }
+
+    // ───────────────────────────── stored state ─────────────────────────────
+
+    private sealed record DeviceIdentity(string Id, string Token);
+
+    private static DeviceIdentity? Load()
+    {
+        try
+        {
+            if (!File.Exists(DeviceFile))
+            {
+                return null;
+            }
+
+            var json = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(DeviceFile), Entropy, DataProtectionScope.CurrentUser));
+            var d = Json.Deserialize<Dictionary<string, object>>(json);
+            return new DeviceIdentity((string)d["id"], (string)d["token"]);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Sync: device identity unreadable", ex);
+            return null;
+        }
+    }
+
+    private static void Save(string id, string token)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DeviceFile)!);
+        var json = Json.Serialize(new Dictionary<string, object> { ["id"] = id, ["token"] = token });
+        File.WriteAllBytes(DeviceFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(json), Entropy, DataProtectionScope.CurrentUser));
+    }
+
+    private static (string Epoch, long Seq) Synced()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StateKey);
+            return (key?.GetValue("Epoch") as string ?? string.Empty, key?.GetValue("Seq") is long seq ? seq : 0);
+        }
+        catch (Exception)
+        {
+            return (string.Empty, 0);
+        }
+    }
+
+    private static void SetSynced(string epoch, long seq)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(StateKey);
+            key?.SetValue("Epoch", epoch, RegistryValueKind.String);
+            key?.SetValue("Seq", seq, RegistryValueKind.QWord);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Sync: state not saved: " + ex.GetType().Name);
+        }
+    }
+}

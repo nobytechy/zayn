@@ -68,11 +68,11 @@ Two levels of coverage:
 | 4.1 | Delete or shrink a `ZAYN_` name (Name Manager) | **WatchDefinition** record: before/after definition | ✅ step 6 |
 | 4.2 | Macro sets `Application.EnableEvents = False`, then edits | Live events stop, but reconciliation finds **Unreported** changes and records the **Events enabled** setting | ✅ step 6 |
 | 4.3 | Edit the file with Zayn not loaded (disable add-in, another PC, Excel on phone, LibreOffice, Python) | File SHA-256 + cell snapshot compared on next open → every changed cell "while Zayn wasn't watching" | ✅ journal (files Zayn saw close on this PC) |
-| 4.4 | Delete or edit Zayn's local journal | HMAC chain (key DPAPI-protected) + registry head copy → edit, deletion, truncation detected; damaged files kept; cloud head copy in step 8 | ✅ local · 🔜 cloud anchor |
-| 4.5 | Change the PC clock | Monotonic sequence numbers + server receive time | 🔜 steps 7–8 |
+| 4.4 | Delete or edit Zayn's local journal | HMAC chain + registry head copy locally; the server re-checks every line it receives, so a changed line, a gap or a restarted chain is an alert on the dashboard | ✅ local · ✅ cloud anchor |
+| 4.5 | Change the PC clock | Sequence numbers in the signed chain + the server's own receive time on every line | ✅ sync |
 | 4.11 | Edit Zayn's saved fingerprint of a file to hide an outside change | Encrypted (DPAPI): any edit makes it unreadable → "Zayn's record of this file was edited" (Alert) | ✅ journal |
-| 4.6 | Stay offline to delay reporting | Records wait in the journal; dashboard flags "not synced for N days" | 🔜 step 8 |
-| 4.7 | Uninstall / disable Zayn, or kill Excel | Kill Excel: report rebuilt from the journal at next start ("closed abnormally"). Disable/uninstall: heartbeat missing on dashboard | ✅ kill · 🔜 heartbeat step 8 |
+| 4.6 | Stay offline to delay reporting | Records wait in the journal and sync when back online; the dashboard flags PCs quiet for over a day | ✅ sync |
+| 4.7 | Uninstall / disable Zayn, or kill Excel | Kill Excel: report rebuilt from the journal at next start ("closed abnormally"). Disable/uninstall: heartbeat missing on dashboard | ✅ kill · ✅ heartbeat (quiet PCs on the dashboard) |
 | 4.10 | Close Excel itself straight after editing | Every edit is journaled as it happens; the report is finished on close or rebuilt at next start | ✅ journal |
 | 4.8 | Edit between two reconciliation scans, then change it back | Live events still catch both edits; only an events-off macro that restores within 2 min escapes | 🟡 shorter scan interval for high-risk clients |
 | 4.9 | Save As a new file and abandon the watched one | Same workbook ID + `saved-as` journal entry; new file keeps the `ZAYN_` names → watched | ✅ workbook ID |

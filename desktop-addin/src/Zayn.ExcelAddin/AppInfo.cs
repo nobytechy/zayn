@@ -24,4 +24,11 @@ public static class AppInfo
     /// TODO: the cloud address + per-device authentication once the backend is hosted.
     /// </summary>
     public const string BrainUrl = "http://127.0.0.1:8765";
+
+    /// <summary>
+    /// The owner's dashboard server. ZAYN_CLOUD_URL when set (the cloud address); otherwise the
+    /// backend on this PC, for development.
+    /// </summary>
+    public static string CloudUrl =>
+        (Environment.GetEnvironmentVariable("ZAYN_CLOUD_URL") is { Length: > 0 } url ? url : BrainUrl).TrimEnd('/');
 }

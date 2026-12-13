@@ -138,6 +138,21 @@ public sealed class JournalTests : IDisposable
     }
 
     [Fact]
+    public void TheSyncGetsOnlyNewSignedLines()
+    {
+        var store = Store();
+        store.Append(Entries("A1", "A2", "A3"), _now);
+        File.AppendAllText(File1, "{\"seq\":4,\"torn");                // a crash mid-write
+        store.Append(Entries("A4"), _now);
+
+        var (epoch, lines) = store.ReadSigned(afterSeq: 2, max: 100);
+
+        Assert.Equal(new long[] { 3, 4 }, lines.Select(l => l.Seq).ToArray());   // the torn line is never sent
+        Assert.Equal(store.ReadSigned(0, 1).Lines.Single().Hash, epoch);        // epoch = signature of entry 1
+        Assert.Contains("\"cell\":\"A4\"", lines[1].Json);
+    }
+
+    [Fact]
     public void ReadsEntriesBack()
     {
         var store = Store();

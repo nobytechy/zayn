@@ -75,7 +75,8 @@ desktop-addin/
    │  └─ SessionReport.cs      findings, risk levels, plain-language report
    ├─ Evidence/
    │  ├─ JournalStore.cs       append-only, HMAC-chained journal on disk (ADR 0004)
-   │  └─ Journal.cs            start/verify/write; DPAPI key; registry head copy
+   │  ├─ Journal.cs            start/verify/write; DPAPI key; registry head copy
+   │  └─ Sync.cs               pairing + background sync to the owner's dashboard (ADR 0006)
    ├─ Smart/
    │  ├─ Assistant.cs          routes chat messages to skills (AI brain next)
    │  ├─ ColumnProfiler.cs     what each column means; what kind of sheet this is

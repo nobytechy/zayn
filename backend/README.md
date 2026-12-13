@@ -38,3 +38,14 @@ fictional data in `samples/` only, never real client data.
 pip install anyio
 python -m pytest -q
 ```
+
+## Sync and the owner's dashboard
+
+The same backend receives the PCs' journals and serves the dashboard (see `dashboard/README.md`).
+
+- `OWNER_PASSWORD`: the dashboard password (no password = no login).
+- `DATABASE_URL`: default `sqlite:///./zayn.db` (a file here). PostgreSQL in the cloud.
+- `DASHBOARD_ORIGINS`: addresses allowed to call the owner API (default `http://localhost:5173`).
+- `ZAYN_SECRET_KEY`: signs owner sessions (development makes `.zayn_secret` automatically).
+
+Fill it with a realistic fictional week: `python tools/demo_sync.py --password <OWNER_PASSWORD>`.

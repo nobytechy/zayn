@@ -11,7 +11,8 @@ Run (Windows):
     pip install -r requirements.txt
     uvicorn app.main:app --host 127.0.0.1 --port 8765
 
-Production will run this in the cloud with per-device authentication (step 8).
+It also receives the PCs' journals (/v1/sync) and serves the owner's dashboard (/v1/owner/...).
+OWNER_PASSWORD sets the dashboard password; DATABASE_URL the database (default: zayn.db here).
 """
 from __future__ import annotations
 
@@ -19,10 +20,15 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
+import os
+
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from . import owner, sync
 from .brain import FakePlanner, GeminiPlanner
+from .db import Database
 from .config import Settings
 from .schemas import BrainAnswer, BrainRequest
 
@@ -34,6 +40,8 @@ log = logging.getLogger("zayn")
 async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.http = httpx.AsyncClient()
+    app.state.db = Database()
+    app.state.db.create_all()
     if settings.fake_brain or not settings.gemini_api_key:
         app.state.planner = FakePlanner()
         log.warning("Using the FAKE planner (%s)", "ZAYN_FAKE_BRAIN=1" if settings.fake_brain else "GEMINI_API_KEY not set")
@@ -45,12 +53,23 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Zayn backend", lifespan=lifespan, docs_url=None, redoc_url=None)
+app.include_router(sync.router)
+app.include_router(owner.router)
+
+# The owner's dashboard runs on another address (Vite on :5173 while developing, Netlify later).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.environ.get("DASHBOARD_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()],
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 @app.middleware("http")
 async def limit_size(request: Request, call_next):
     length = request.headers.get("content-length")
-    if length and int(length) > Settings().max_request_bytes:
+    limit = 20_000_000 if request.url.path == "/v1/sync" else Settings().max_request_bytes   # a first sync sends history
+    if length and int(length) > limit:
         return JSONResponse({"detail": "request too large"}, status_code=413)
     return await call_next(request)
 

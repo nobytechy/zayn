@@ -1,0 +1,97 @@
+"""What the owner's dashboard is built from.
+
+- Device: one Excel PC, paired with a one-time code the owner created. Holds the PC's journal
+  key (to re-check every signature) and the last journal entry received (the cloud anchor).
+- JournalEntry: every line of every PC's journal, exactly as signed on the PC.
+- WorkSession: a workbook opened on a PC (from the journal's session-start), ended by its report.
+- Event: what the owner should see: alerts and reviews from reports, and problems Zayn found
+  with the journal itself (a gap, a rewrite, a restarted chain).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class PairingCode(Base):
+    __tablename__ = "pairing_codes"
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    branch: Mapped[str] = mapped_column(String(100), default="")
+    used_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class Device(Base):
+    __tablename__ = "devices"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    journal_key: Mapped[str] = mapped_column(String(100))          # base64; verifies signatures
+    name: Mapped[str] = mapped_column(String(100), default="")
+    branch: Mapped[str] = mapped_column(String(100), default="")
+    machine: Mapped[str] = mapped_column(String(100), default="")
+    user: Mapped[str] = mapped_column(String(100), default="")
+    version: Mapped[str] = mapped_column(String(30), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    paired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    epoch: Mapped[str] = mapped_column(String(64), default="")      # signature of the chain's first entry
+    head_seq: Mapped[int] = mapped_column(Integer, default=0)
+    head_hash: Mapped[str] = mapped_column(String(64), default="")
+
+
+class JournalEntry(Base):
+    __tablename__ = "journal_entries"
+    __table_args__ = (UniqueConstraint("device_id", "epoch", "seq"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    epoch: Mapped[str] = mapped_column(String(64))
+    seq: Mapped[int] = mapped_column(Integer)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    type: Mapped[str] = mapped_column(String(40))
+    session: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    line: Mapped[str] = mapped_column(Text)                          # exactly as signed
+    hash: Mapped[str] = mapped_column(String(64))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WorkSession(Base):
+    __tablename__ = "work_sessions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)    # the journal's session id
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    workbook: Mapped[str] = mapped_column(String(260), default="")
+    workbook_id: Mapped[str] = mapped_column(String(40), default="", index=True)
+    path: Mapped[str] = mapped_column(String(500), default="")
+    user: Mapped[str] = mapped_column(String(100), default="")
+    machine: Mapped[str] = mapped_column(String(100), default="")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    level: Mapped[str | None] = mapped_column(String(10), nullable=True)   # Info / Review / Alert
+    findings: Mapped[int] = mapped_column(Integer, default=0)
+    new_entries: Mapped[int] = mapped_column(Integer, default=0)
+    save_status: Mapped[str] = mapped_column(String(80), default="")
+    recovered: Mapped[bool] = mapped_column(Boolean, default=False)
+    viewed_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    report: Mapped[str] = mapped_column(Text, default="")
+
+
+class Event(Base):
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    level: Mapped[str] = mapped_column(String(10))                   # Alert / Review / Info
+    kind: Mapped[str] = mapped_column(String(30))                    # report / journal / device
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    session_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)

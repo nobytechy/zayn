@@ -25,6 +25,9 @@ internal static class Journal
     private const string AnchorKey = @"Software\Zayn\Journal";
     private static JournalStore? _store;
 
+    /// <summary>This PC's signing key: sent once to the owner's server at pairing, so it can re-check every line.</summary>
+    internal static byte[]? Key { get; private set; }
+
     /// <summary>The check done at startup; shown by Help → "Check Zayn's records".</summary>
     public static JournalCheck? LastCheck { get; private set; }
 
@@ -46,6 +49,7 @@ internal static class Journal
             var folder = Path.Combine(root, "journal");
             Directory.CreateDirectory(folder);
             var (key, created) = JournalKey.LoadOrCreate(Path.Combine(root, "journal.key"));
+            Key = key;
             _store = new JournalStore(folder, key);
 
             var check = _store.Verify();

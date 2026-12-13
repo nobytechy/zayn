@@ -52,6 +52,7 @@ public sealed class ZaynRibbon : ExcelRibbon
             <button id='protectCells' label='Protect selected cells…' onAction='OnProtectCells' />
             <button id='workbookInfo' label='About this workbook' onAction='OnWorkbookInfo' />
             <button id='checkRecords' label='Check Zayn&apos;s records' onAction='OnCheckRecords' />
+            <button id='connect' label='Connect to the owner&apos;s dashboard…' onAction='OnConnect' />
             <menuSeparator id='helpSep2' />
             <button id='openLogs' label='Open logs (for support)' onAction='OnOpenLogs' />
           </menu>
@@ -233,6 +234,22 @@ public sealed class ZaynRibbon : ExcelRibbon
     {
         Log.Info("Ribbon: Check records clicked");
         Show(Evidence.Journal.Describe());
+    }
+
+    /// <summary>Pairs this PC with the owner's dashboard, using the one-time code the owner made there.</summary>
+    public void OnConnect(IRibbonControl control)
+    {
+        Log.Info("Ribbon: Connect clicked");
+        var already = Evidence.Sync.IsPaired ? "This PC is already connected. A new code connects it again.\n\n" : string.Empty;
+        var code = Microsoft.VisualBasic.Interaction.InputBox(
+            already + "Type the pairing code from the owner's dashboard (Menu → PCs → Connect a PC):", "Zayn: connect this PC");
+        if (code.Trim().Length == 0)
+        {
+            return;
+        }
+
+        Cursor.Current = Cursors.WaitCursor;
+        Show(Evidence.Sync.Pair(code));
     }
 
     /// <summary>Called by Excel when "Open logs" is clicked.</summary>

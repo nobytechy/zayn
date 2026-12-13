@@ -193,6 +193,47 @@ internal sealed class JournalStore
             new(false, entries, incomplete, problem, new JournalHead(seq, prev), since);
     }
 
+    /// <summary>One signed line, exactly as written: what the sync sends to the owner's dashboard.</summary>
+    internal readonly record struct SignedLine(long Seq, string Json, string Hash);
+
+    /// <summary>
+    /// The chain's signed lines after <paramref name="afterSeq"/> (at most <paramref name="max"/>),
+    /// only lines that verify (torn lines from a crash are skipped), plus the chain's "epoch": the
+    /// first line's signature, which changes if the journal is ever restarted.
+    /// </summary>
+    public (string Epoch, List<SignedLine> Lines) ReadSigned(long afterSeq, int max)
+    {
+        var prev = Genesis;
+        var epoch = string.Empty;
+        var lines = new List<SignedLine>();
+        foreach (var path in Files())
+        {
+            foreach (var line in ReadLines(path))
+            {
+                var (json, hash) = Split(line);
+                if (json == null || hash == null || !Hmac(prev, json, hash))
+                {
+                    continue;
+                }
+
+                prev = hash;
+                var fields = Parse(json);
+                var seq = fields != null && fields.TryGetValue("seq", out var s) ? Convert.ToInt64(s, CultureInfo.InvariantCulture) : 0;
+                if (seq == 1)
+                {
+                    epoch = hash;
+                }
+
+                if (seq > afterSeq && lines.Count < max)
+                {
+                    lines.Add(new SignedLine(seq, json, hash));
+                }
+            }
+        }
+
+        return (epoch, lines);
+    }
+
     /// <summary>All readable entries written on or after <paramref name="from"/> (for recovery). No signature check.</summary>
     public IEnumerable<Dictionary<string, object>> ReadSince(DateTimeOffset from)
     {

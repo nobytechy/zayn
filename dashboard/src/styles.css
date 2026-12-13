@@ -1,0 +1,102 @@
+/* Zayn dashboard: Excel's green, a shade darker. Phone first; wider screens just centre it. */
+:root {
+  --primary: #185c37;       /* main colour (Excel's darker green) */
+  --primary-2: #217346;     /* hover / highlights (Excel green) */
+  --primary-soft: #e9f3ec;  /* light green backgrounds */
+  --alert: #c62828;
+  --alert-soft: #fdecea;
+  --review: #b26a00;
+  --review-soft: #fff4e0;
+  --ink: #1d2a22;
+  --muted: #5f6b63;
+  --line: #dfe6e1;
+  --bg: #f6f8f7;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select { font: inherit; }
+.app { max-width: 640px; margin: 0 auto; min-height: 100vh; background: var(--bg); }
+main { padding: 16px 16px 40px; }
+h2 { margin: 8px 0 14px; font-size: 1.35rem; }
+h3 { margin: 22px 0 8px; font-size: 1rem; color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.center { text-align: center; }
+.error { color: var(--alert); }
+
+/* top bar: the brand, and one Menu button */
+.bar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 14px; background: var(--primary); color: #fff; }
+.brand { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: #fff; font-weight: 700; font-size: 1.15rem; padding: 4px; }
+.brand img { width: 30px; height: 30px; border-radius: 7px; border: 1.5px solid rgba(255, 255, 255, 0.5); }
+.menu-button { background: #fff; color: var(--primary); border: 0; border-radius: 20px; padding: 8px 18px; font-weight: 700; }
+.menu { position: sticky; top: 56px; z-index: 4; display: flex; flex-direction: column; background: #fff; border-bottom: 1px solid var(--line);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08); }
+.menu button { text-align: left; padding: 16px 20px; background: none; border: 0; border-top: 1px solid var(--line); font-size: 1.05rem; color: var(--ink); }
+.menu button:active { background: var(--primary-soft); }
+.menu .quiet { color: var(--muted); }
+
+/* buttons */
+button { cursor: pointer; border-radius: 12px; border: 1.5px solid var(--primary); background: #fff; color: var(--primary);
+  padding: 12px 18px; font-weight: 600; }
+button:disabled { opacity: 0.5; cursor: default; }
+.primary { background: var(--primary); color: #fff; }
+.primary:hover:not(:disabled) { background: var(--primary-2); }
+.big { width: 100%; padding: 15px; font-size: 1.05rem; }
+.danger { border-color: var(--alert); color: var(--alert); }
+.back { border: 0; padding: 6px 0; background: none; color: var(--primary); }
+.actions, .wizard-buttons { display: flex; gap: 10px; margin-top: 18px; }
+.actions button, .wizard-buttons button { flex: 1; }
+
+/* login */
+.login { max-width: 360px; margin: 0 auto; padding: 70px 24px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.login .logo { width: 72px; height: 72px; margin: 0 auto; border-radius: 16px; }
+.login h1 { margin: 6px 0 0; color: var(--primary); }
+
+/* home: one big button */
+.home { display: flex; flex-direction: column; gap: 14px; padding-top: 18px; }
+.status { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 18px; border-radius: 22px; border: 0; color: #fff; }
+.status.clear { background: var(--primary); }
+.status.review { background: var(--review); }
+.status.alert { background: var(--alert); }
+.status-icon { width: 72px; height: 72px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); display: grid; place-items: center; font-size: 2.1rem; font-weight: 700; }
+.status-text { font-size: 1.5rem; font-weight: 700; }
+.status-hint { opacity: 0.85; font-weight: 500; }
+.note { border-color: var(--review); color: var(--review); background: var(--review-soft); }
+
+/* lists */
+.row { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; margin-bottom: 8px; padding: 14px; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); font-weight: 400; }
+.row:active { background: var(--primary-soft); }
+.row.dim { opacity: 0.6; }
+.row-main { display: flex; flex-direction: column; min-width: 0; }
+.row-title { font-weight: 600; overflow-wrap: anywhere; }
+.row-sub { color: var(--muted); font-size: 0.88rem; margin-top: 2px; }
+.badge { flex: none; display: inline-block; min-width: 58px; text-align: center; padding: 4px 8px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; }
+.badge.alert { background: var(--alert-soft); color: var(--alert); }
+.badge.review { background: var(--review-soft); color: var(--review); }
+.badge.info, .badge.open { background: var(--primary-soft); color: var(--primary); }
+.dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: #c4ccc7; }
+.dot.on { background: var(--primary-2); box-shadow: 0 0 0 4px var(--primary-soft); }
+
+/* search and filters */
+input, select { width: 100%; padding: 13px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); }
+input:focus, select:focus { outline: none; border-color: var(--primary-2); }
+.filters { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 16px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; }
+.chip { padding: 7px 14px; border-radius: 18px; border-color: var(--line); color: var(--muted); font-weight: 600; flex: none; }
+.chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.selects { display: flex; gap: 8px; }
+
+/* a report, as Zayn wrote it */
+.report { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--primary);
+  border-radius: 12px; padding: 14px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.86rem; line-height: 1.5; }
+
+/* wizard */
+.wizard { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+.code { font-family: Consolas, monospace; font-size: 2.2rem; letter-spacing: 0.25em; text-align: center; color: var(--primary);
+  background: var(--primary-soft); border-radius: 14px; padding: 18px 8px; margin: 4px 0; font-weight: 700; }

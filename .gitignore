@@ -58,3 +58,7 @@ Desktop.ini
 
 # ── Excel temp/lock files (created while a workbook is open) ─
 ~$*.xls*
+
+# Local sync database and dev secret
+backend/zayn.db*
+backend/.zayn_secret

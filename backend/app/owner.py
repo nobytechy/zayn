@@ -1,0 +1,177 @@
+"""The owner's dashboard API. Owner only: every call needs the owner's session token.
+
+Shapes are made for the dashboard screens, in plain words, so the phone does little work.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import security
+from .models import Device, Event, WorkSession, now
+from .sync import _aware, db, new_pairing_code
+
+router = APIRouter(prefix="/v1/owner")
+ONLINE_MINUTES = 10
+
+
+class Login(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/login")
+def login(body: Login):
+    if not security.owner_password_ok(body.password):
+        raise HTTPException(401, "Wrong password.")
+    return {"token": security.owner_session()}
+
+
+def owner(authorization: str = Header(default="")) -> None:
+    if not security.owner_session_ok(authorization.removeprefix("Bearer ").strip()):
+        raise HTTPException(401, "Please log in.")
+
+
+def _device_view(d: Device) -> dict:
+    seen = _aware(d.last_seen) if d.last_seen else None
+    online = seen is not None and now() - seen < timedelta(minutes=ONLINE_MINUTES)
+    return {"id": d.id, "name": d.name, "branch": d.branch, "machine": d.machine, "user": d.user, "version": d.version,
+            "active": d.active, "online": online, "last_seen": seen.isoformat() if seen else None, "records": d.head_seq}
+
+
+def _session_view(w: WorkSession, devices: dict[str, Device]) -> dict:
+    d = devices.get(w.device_id)
+    return {"id": w.id, "workbook": w.workbook, "workbook_id": w.workbook_id, "pc": d.name if d else "", "branch": d.branch if d else "",
+            "user": w.user, "opened_at": _aware(w.opened_at).isoformat(),
+            "closed_at": _aware(w.closed_at).isoformat() if w.closed_at else None, "level": w.level or "Open",
+            "findings": w.findings, "new_entries": w.new_entries, "save_status": w.save_status, "recovered": w.recovered}
+
+
+@router.get("/overview", dependencies=[Depends(owner)])
+def overview(s: Session = Depends(db)):
+    devices = s.scalars(select(Device)).all()
+    open_alerts = s.scalar(select(func.count()).select_from(Event).where(Event.seen.is_(False), Event.level == "Alert")) or 0
+    open_reviews = s.scalar(select(func.count()).select_from(Event).where(Event.seen.is_(False), Event.level == "Review")) or 0
+    week = now() - timedelta(days=7)
+    sessions = s.scalars(select(WorkSession).where(WorkSession.opened_at >= week, WorkSession.viewed_only.is_(False))).all()
+    views = [_device_view(d) for d in devices if d.active]
+    silent = [v for v in views if not v["online"] and (v["last_seen"] is None or now() - _aware_iso(v["last_seen"]) > timedelta(days=1))]
+    headline = (("1 alert needs you" if open_alerts == 1 else f"{open_alerts} alerts need you") if open_alerts
+                else f"{open_reviews} thing{'s' if open_reviews != 1 else ''} to review" if open_reviews
+                else "All clear")
+    return {"headline": headline, "alerts": open_alerts, "reviews": open_reviews,
+            "pcs": len(views), "pcs_online": sum(v["online"] for v in views), "pcs_silent": silent,
+            "sessions_7d": len(sessions), "changes_7d": sum(w.findings for w in sessions),
+            "entries_7d": sum(w.new_entries for w in sessions)}
+
+
+def _aware_iso(text: str):
+    from datetime import datetime
+    return _aware(datetime.fromisoformat(text))
+
+
+@router.get("/events", dependencies=[Depends(owner)])
+def events(level: str | None = None, unseen: bool = False, days: int = 30, s: Session = Depends(db)):
+    q = select(Event).where(Event.at >= now() - timedelta(days=days)).order_by(Event.at.desc()).limit(300)
+    if level:
+        q = q.where(Event.level == level)
+    if unseen:
+        q = q.where(Event.seen.is_(False))
+    devices = {d.id: d for d in s.scalars(select(Device)).all()}
+    return [{"id": e.id, "at": _aware(e.at).isoformat(), "level": e.level, "kind": e.kind, "title": e.title, "detail": e.detail,
+             "session_id": e.session_id, "seen": e.seen, "pc": devices[e.device_id].name if e.device_id in devices else ""}
+            for e in s.scalars(q).all()]
+
+
+@router.post("/events/{event_id}/seen", dependencies=[Depends(owner)])
+def mark_seen(event_id: int, s: Session = Depends(db)):
+    e = s.get(Event, event_id)
+    if e is None:
+        raise HTTPException(404, "Not found.")
+    e.seen = True
+    s.commit()
+    return {"ok": True}
+
+
+@router.get("/sessions", dependencies=[Depends(owner)])
+def sessions(level: str | None = None, device: str | None = None, workbook_id: str | None = None, days: int = 30,
+             q: str = "", s: Session = Depends(db)):
+    query = (select(WorkSession).where(WorkSession.opened_at >= now() - timedelta(days=days), WorkSession.viewed_only.is_(False))
+             .order_by(WorkSession.opened_at.desc()).limit(500))
+    if level:
+        query = query.where(WorkSession.level == level)
+    if device:
+        query = query.where(WorkSession.device_id == device)
+    if workbook_id:
+        query = query.where(WorkSession.workbook_id == workbook_id)
+    if q:
+        query = query.where(WorkSession.workbook.ilike(f"%{q}%"))
+    devices = {d.id: d for d in s.scalars(select(Device)).all()}
+    return [_session_view(w, devices) for w in s.scalars(query).all()]
+
+
+@router.get("/sessions/{session_id}", dependencies=[Depends(owner)])
+def session(session_id: str, s: Session = Depends(db)):
+    w = s.get(WorkSession, session_id)
+    if w is None:
+        raise HTTPException(404, "Not found.")
+    devices = {d.id: d for d in s.scalars(select(Device)).all()}
+    return {**_session_view(w, devices), "report": w.report, "path": w.path}
+
+
+@router.get("/devices", dependencies=[Depends(owner)])
+def devices(s: Session = Depends(db)):
+    return [_device_view(d) for d in s.scalars(select(Device).order_by(Device.paired_at)).all()]
+
+
+class DeviceChange(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    branch: str | None = Field(default=None, max_length=100)
+    active: bool | None = None
+
+
+@router.patch("/devices/{device_id}", dependencies=[Depends(owner)])
+def change_device(device_id: str, body: DeviceChange, s: Session = Depends(db)):
+    d = s.get(Device, device_id)
+    if d is None:
+        raise HTTPException(404, "Not found.")
+    for field in ("name", "branch", "active"):
+        if getattr(body, field) is not None:
+            setattr(d, field, getattr(body, field))
+    s.commit()
+    return _device_view(d)
+
+
+class CodeRequest(BaseModel):
+    branch: str = Field(default="", max_length=100)
+
+
+@router.post("/pairing-codes", dependencies=[Depends(owner)])
+def pairing_code(body: CodeRequest, s: Session = Depends(db)):
+    code = new_pairing_code(s, body.branch)
+    return {"code": code.code, "branch": code.branch, "expires_at": _aware(code.expires_at).isoformat()}
+
+
+@router.get("/workbooks", dependencies=[Depends(owner)])
+def workbooks(days: int = 90, s: Session = Depends(db)):
+    rows = s.scalars(select(WorkSession).where(WorkSession.opened_at >= now() - timedelta(days=days),
+                                               WorkSession.workbook_id != "").order_by(WorkSession.opened_at)).all()
+    devices = {d.id: d for d in s.scalars(select(Device)).all()}
+    books: dict[str, dict] = defaultdict(lambda: {"names": set(), "pcs": set(), "sessions": 0, "alerts": 0, "reviews": 0})
+    for w in rows:
+        b = books[w.workbook_id]
+        b["name"] = w.workbook
+        b["names"].add(w.workbook)
+        b["pcs"].add(devices[w.device_id].name if w.device_id in devices else "")
+        b["last"] = _aware(w.opened_at).isoformat()
+        if not w.viewed_only:
+            b["sessions"] += 1
+        b["alerts"] += w.level == "Alert"
+        b["reviews"] += w.level == "Review"
+    return sorted(({"workbook_id": k, "name": v["name"], "other_names": sorted(v["names"] - {v["name"]}), "pcs": sorted(v["pcs"]),
+                    "sessions": v["sessions"], "alerts": v["alerts"], "reviews": v["reviews"], "last": v["last"]}
+                   for k, v in books.items()), key=lambda b: b["last"], reverse=True)

@@ -72,6 +72,7 @@ public sealed class AddIn : IExcelAddIn
         }
 
         Journal.Stop();   // after FinishAll, so every session-end is already written
+        Sync.Stop();
 
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
     }
@@ -90,6 +91,7 @@ public sealed class AddIn : IExcelAddIn
         // sessions an earlier Excel left open, then start following today's workbooks.
         Journal.Start();
         Recovery.Run();
+        Sync.Start();   // background: sends the journal to the owner's dashboard when paired and online
 
         // Independent starts: one failing must not stop the other.
         try
