@@ -587,7 +587,7 @@ internal static class QueryEngine
                 var example = Formula(plan, table, fc, (split, shown[0].Key));
                 if (example != null)
                 {
-                    text.AppendLine().AppendLine($"> Same in Excel ({shown[0].Key}):").AppendLine(example);
+                    text.AppendLine().AppendLine($"> Same in Excel ({shown[0].Key}):").AppendLine(example).Append(LearnIt(example));
                 }
             }
         }
@@ -611,7 +611,7 @@ internal static class QueryEngine
             var example = Formula(plan, table, firstColumn ?? -1, null);
             if (example != null && plan.Difference == null)
             {
-                text.AppendLine().AppendLine("> Same in Excel:").AppendLine(example);
+                text.AppendLine().AppendLine("> Same in Excel:").AppendLine(example).Append(LearnIt(example));
             }
         }
 
@@ -879,6 +879,13 @@ internal static class QueryEngine
             Aggregate.Max => $"=MAXIFS({measureRange},{criteria})  (Excel 2019 or newer)",
             _ => $"=MINIFS({measureRange},{criteria})  (Excel 2019 or newer)",
         };
+    }
+
+    /// <summary>"> Learn it: say "explain SUMIFS"", so every answer can teach the function behind it.</summary>
+    private static string LearnIt(string formula)
+    {
+        var fn = Regex.Match(formula, @"^=([A-Z]+)\(").Groups[1].Value;
+        return fn.Length > 0 && fn != "SUM" ? $"> Learn it: say \"explain {fn}\"\n" : string.Empty;
     }
 
     private static string Format(double value, bool decimals) =>

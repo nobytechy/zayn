@@ -194,6 +194,37 @@ internal static class Assistant
             return Say(edit);
         }
 
+        // 4b. Teaching: "how do I use VLOOKUP?", "XLOOKUP vs VLOOKUP", "which functions should I know?"
+        if (FunctionGuide.AsksForEssentials(message))
+        {
+            return Say(FunctionGuide.EssentialsList(Excel.ExcelFeatures.Level()));
+        }
+
+        if (FunctionGuide.IsAbout(message) && !System.Text.RegularExpressions.Regex.IsMatch(message, @"\b[A-Za-z]{1,3}\d{1,7}\b"))
+        {
+            return Say(FunctionGuide.Explain(message, Excel.ExcelFeatures.Level()));
+        }
+
+        // 4c. "Explain the formula in D6", "explain this formula", "what does D6 do?"
+        var cellAsked = System.Text.RegularExpressions.Regex.Match(message, @"\b([A-Za-z]{1,3}\d{1,7})\b");
+        var aboutFormula = words.Contains("explain") || words.Contains("formula") ||
+                           (words.Contains("what") && words.Overlaps(new[] { "does", "means", "mean" }));
+        if (aboutFormula && (cellAsked.Success || (words.Overlaps(new[] { "this", "selected" }) && words.Overlaps(new[] { "formula", "cell" }))))
+        {
+            var address = cellAsked.Success ? cellAsked.Groups[1].Value.ToUpperInvariant() : SheetReader.ActiveCellAddress();
+            if (address == null)
+            {
+                return Say("Click the cell with the formula, then ask me again.");
+            }
+
+            var (row, col) = FormulaExplainer.Parse(address);
+            var g = data.Grid;
+            var r = row - g.FirstRow;
+            var c = col - g.FirstColumn;
+            var formula = r >= 0 && r < g.Rows && c >= 0 && c < g.Columns ? g.Formulas[r, c] : string.Empty;
+            return Say(FormulaExplainer.Explain(address, formula, table, SheetChecker.Analyze(g)));
+        }
+
         // 5. What is this sheet?
         if (words.Overlaps(new[] { "describe", "what", "explain" }) &&
             words.Overlaps(new[] { "sheet", "data", "this", "kind", "list", "columns" }) &&

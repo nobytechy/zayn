@@ -76,6 +76,22 @@ internal static class SheetReader
         return names;
     }
 
+    /// <summary>The selected cell's address ("D6"), or null. Main thread only.</summary>
+    public static string? ActiveCellAddress()
+    {
+        try
+        {
+            using var com = new ComScope();
+            dynamic app = ExcelDnaUtil.Application;
+            object? cell = com.Track(app.ActiveCell);
+            return cell == null ? null : ((string)((dynamic)cell).Address).Replace("$", string.Empty);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private static SheetData Read(ComScope com, object sheetObject)
     {
         dynamic sheet = sheetObject;
