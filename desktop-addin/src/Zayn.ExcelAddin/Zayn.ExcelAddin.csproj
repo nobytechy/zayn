@@ -20,7 +20,7 @@
     <AssemblyName>Zayn.ExcelAddin</AssemblyName>
 
     <!-- Our product version. Bump on every release (semantic versioning: MAJOR.MINOR.PATCH). -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Company>Zayn</Company>
     <Product>Zayn for Excel</Product>
   </PropertyGroup>
@@ -33,6 +33,11 @@
     <!-- Lets the .NET 10 SDK compile for .NET Framework 4.8 without installing the
          separate Developer Pack. Build-time only; never shipped to clients. -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Part of .NET Framework itself (no download): used for simple message boxes. -->
+    <Reference Include="System.Windows.Forms" />
   </ItemGroup>
 
 </Project>

@@ -27,8 +27,14 @@ Check your Excel: File → Account → About Excel.
    Add-ins → Manage: Excel Add-ins → Go… → Browse…).
 3. If Excel asks, choose **Enable this add-in for this session only**. (Unsigned
    development builds always ask; production builds will be code-signed.)
-4. In any cell: `=ZAYN.HELLO("Noby")` → `Hello Noby, from Zayn`
-   and `=ZAYN.VERSION()` → `0.1.0.0`.
+4. Opening an `.xll` starts Excel with no workbook. Press **Ctrl+N** for a blank one.
+5. In any cell: `=ZAYN.HELLO("Noby")` → `Hello Noby, from Zayn`
+   and `=ZAYN.VERSION()` → the version from the `.csproj`.
+6. The **Zayn** tab appears on the ribbon. **Selected cell** shows the address and value
+   of the current selection.
+
+If the Zayn tab doesn't appear: File → Options → Advanced → General → tick
+**Show add-in user interface errors**, reload the add-in, and read the error Excel shows.
 
 Rebuilding while Excel has the add-in loaded fails ("file in use"). Close Excel first.
 
@@ -39,5 +45,6 @@ desktop-addin/
 └─ src/Zayn.ExcelAddin/
    ├─ Zayn.ExcelAddin.csproj   project: framework, packages, version
    ├─ AddIn.cs                 lifecycle: AutoOpen / AutoClose
-   └─ Functions.cs             worksheet functions (=ZAYN.*)
+   ├─ Functions.cs             worksheet functions (=ZAYN.*)
+   └─ Ui/ZaynRibbon.cs         the Zayn ribbon tab and its buttons
 ```
