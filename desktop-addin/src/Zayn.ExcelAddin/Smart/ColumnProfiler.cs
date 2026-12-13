@@ -143,7 +143,8 @@ internal static class ColumnProfiler
 
         var rows = table.DataRows.Count(r => used.Any(p => !table.Grid.IsEmpty(r, p.Column)));
         var text = new StringBuilder()
-            .AppendLine($"\"{sheet}\" looks like {SheetKind(used)}: {rows:N0} rows.")
+            .AppendLine($"# \"{sheet}\" looks like {SheetKind(used)}")
+            .AppendLine($"> {rows:N0} rows")
             .AppendLine();
 
         foreach (var p in used)
@@ -155,7 +156,7 @@ internal static class ColumnProfiler
         var hints = Suggestions(used).ToList();
         if (hints.Count > 0)
         {
-            text.AppendLine().Append("You could ask: ").Append(string.Join(" · ", hints));
+            text.AppendLine().AppendLine("# You could ask").Append(string.Join("\n", hints.Select(h => "• " + h)));
         }
 
         return text.ToString().TrimEnd();

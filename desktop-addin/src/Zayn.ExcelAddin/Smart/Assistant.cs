@@ -212,7 +212,7 @@ internal static class Assistant
             return $"✅ I checked {size} and found none of the common mistakes.";
         }
 
-        var text = new StringBuilder($"I checked {size} and found {result.Issues.Count} thing(s) worth a look:\n");
+        var text = new StringBuilder($"# {result.Issues.Count} thing(s) worth a look\n> Checked {size}\n");
         foreach (var issue in result.Issues)
         {
             var mark = issue.Severity >= 3 ? "⚠" : "•";

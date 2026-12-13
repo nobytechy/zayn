@@ -18,6 +18,9 @@ internal static class Brand
     public static readonly Color UserBubble = Color.FromArgb(220, 248, 198);   // #DCF8C6
     public static readonly Color ZaynBubble = Color.White;
     public static readonly Color BubbleBorder = Color.FromArgb(227, 227, 227);
+    public static readonly Color CodeBackground = Color.FromArgb(243, 244, 246);
+    public static readonly Color InputBorder = Color.FromArgb(210, 214, 218);
+    public static readonly Color HeaderSubtitle = Color.FromArgb(214, 238, 230);
 
     public static readonly Color Idle = Color.FromArgb(158, 158, 158);    // grey: not watching
     public static readonly Color Alert = Color.FromArgb(232, 163, 23);    // amber: changes recorded

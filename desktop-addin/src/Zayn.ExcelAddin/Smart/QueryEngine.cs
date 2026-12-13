@@ -362,36 +362,52 @@ internal static class QueryEngine
                 ? groups.OrderBy(x => x.Values[0]!.Value).ToList()
                 : groups.OrderByDescending(x => x.Values[0]!.Value).ToList();
 
-            var shown = groups.Take(plan.Top ?? MaxGroupsShown).ToList();
             var grandTotal = plan.Aggregate == Aggregate.Sum || plan.Aggregate == Aggregate.Count
                 ? Values(plan.Aggregate, rows, measures, table, ref skipped)
                 : null;
 
-            var topText = plan.Top is int n ? (plan.Ascending ? $"bottom {n} " : $"top {n} ") : string.Empty;
-            text.AppendLine($"{what}{filterText}, {topText}by {table.Names[split]}:");
+            // One decimals decision per measure, across every number shown: never "8,872" next to "5,041.50".
+            var decimals = Decimals(measures, groups.Select(x => x.Values).Append(grandTotal ?? Array.Empty<double?>()));
+
+            // "Which is best/worst?" (a small top/bottom N): lead with the answer, then show the
+            // whole ranking with the winners starred. Context matters more than "… and 3 more".
+            var winners = plan.Top is int n && n <= 3 ? groups.Take(n).Select(x => x.Key).ToList() : new List<string>();
+            var shown = winners.Count > 0 ? groups.Take(MaxGroupsShown).ToList() : groups.Take(plan.Top ?? MaxGroupsShown).ToList();
+
+            if (winners.Count > 0)
+            {
+                var label = plan.Ascending ? "Lowest" : "Top";
+                text.AppendLine($"# {label}: {string.Join(", ", winners)}");
+                var lead = groups[0];
+                var leadShare = grandTotal?[0] is double total && total != 0 ? $" ({lead.Values[0]!.Value / total:P0} of all)" : string.Empty;
+                text.AppendLine($"{lead.Key}: {ValuesText(measures, lead.Values, decimals)}{leadShare}").AppendLine();
+            }
+
+            text.AppendLine($"# {what}{filterText} by {table.Names[split]}");
             foreach (var x in shown)
             {
                 var share = grandTotal?[0] is double all && all != 0 ? $"  ({x.Values[0]!.Value / all:P0})" : string.Empty;
-                text.AppendLine($"  {x.Key}: {ValuesText(measures, x.Values)}{share}");
+                var star = winners.Contains(x.Key) ? "★ " : string.Empty;
+                text.AppendLine($"  {star}{x.Key}: {ValuesText(measures, x.Values, decimals)}{share}");
             }
 
             if (groups.Count > shown.Count)
             {
-                text.AppendLine($"  … and {groups.Count - shown.Count} more");
+                text.AppendLine($"> … and {groups.Count - shown.Count} more");
             }
 
             if (grandTotal != null)
             {
-                text.AppendLine($"  All: {ValuesText(measures, grandTotal)}");
+                text.AppendLine($"  All: {ValuesText(measures, grandTotal, decimals)}");
             }
 
-            // The quick insight a manager wants first: who leads, who trails, by how much.
-            if (groups.Count >= 2 && plan.Top == null)
+            // The quick insight a manager wants: who leads, who trails, by how much.
+            if (groups.Count >= 2 && winners.Count == 0 && plan.Top == null)
             {
                 var best = groups.OrderByDescending(x => x.Values[0]!.Value).First();
                 var worst = groups.OrderBy(x => x.Values[0]!.Value).First();
                 var gap = best.Values[0]!.Value - worst.Values[0]!.Value;
-                text.AppendLine().AppendLine($"Best: {best.Key} · Weakest: {worst.Key} · Gap: {Format(gap)}");
+                text.AppendLine().AppendLine($"Best: {best.Key} · Weakest: {worst.Key} · Gap: {Format(gap, decimals.Length > 0 && decimals[0])}");
             }
 
             if (shown.Count > 0 && firstColumn is int fc)
@@ -399,29 +415,42 @@ internal static class QueryEngine
                 var example = Formula(plan, table, fc, (split, shown[0].Key));
                 if (example != null)
                 {
-                    text.AppendLine().Append($"Same in Excel ({shown[0].Key}): ").AppendLine(example);
+                    text.AppendLine().AppendLine($"> Same in Excel ({shown[0].Key}):").AppendLine(example);
                 }
             }
         }
         else
         {
             var values = Values(plan.Aggregate, rows, measures, table, ref skipped);
-            text.AppendLine($"{what}{filterText}: {ValuesText(measures, values)}");
+            var decimals = Decimals(measures, new[] { values });
+            text.AppendLine($"# {what}{filterText}");
+            if (measures.Count <= 1)
+            {
+                text.AppendLine($"  {(measures.Count == 1 ? measures[0].Name : "Rows")}: {ValuesText(measures, values, decimals)}");
+            }
+            else
+            {
+                for (var i = 0; i < measures.Count; i++)
+                {
+                    text.AppendLine($"  {measures[i].Name}: {(values[i].HasValue ? Format(values[i]!.Value, decimals[i]) : "–")}");
+                }
+            }
+
             var example = Formula(plan, table, firstColumn ?? -1, null);
             if (example != null && plan.Difference == null)
             {
-                text.Append("Same in Excel: ").AppendLine(example);
+                text.AppendLine().AppendLine("> Same in Excel:").AppendLine(example);
             }
         }
 
         if (plan.Filters.Count > 0)
         {
-            text.AppendLine($"({rows.Count} matching rows)");
+            text.AppendLine($"> {rows.Count} matching rows");
         }
 
         if (skipped > 0)
         {
-            text.AppendLine().Append($"Note: {skipped} value(s) stored as text were left out, as Excel would. Say \"check my sheet\" to find them.");
+            text.AppendLine().Append($"> {skipped} value(s) stored as text were left out, as Excel would. Say \"check my sheet\" to find them.");
         }
 
         return text.ToString().TrimEnd();
@@ -560,14 +589,35 @@ internal static class QueryEngine
         return names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
     }
 
-    private static string ValuesText(List<Measure> measures, double?[] values)
+    private static string ValuesText(List<Measure> measures, double?[] values, bool[] decimals)
     {
+        string One(int i) => values[i].HasValue ? Format(values[i]!.Value, i < decimals.Length && decimals[i]) : "–";
+
         if (measures.Count <= 1)
         {
-            return values[0].HasValue ? Format(values[0]!.Value) : "–";
+            return One(0);
         }
 
-        return string.Join(" · ", measures.Select((m, i) => $"{m.Name} {(values[i].HasValue ? Format(values[i]!.Value) : "–")}"));
+        return string.Join(" · ", measures.Select((m, i) => $"{m.Name} {One(i)}"));
+    }
+
+    /// <summary>Per measure: show 2 decimals if ANY shown value has cents, else none, for every row.</summary>
+    private static bool[] Decimals(List<Measure> measures, IEnumerable<double?[]> rows)
+    {
+        var count = Math.Max(1, measures.Count);
+        var result = new bool[count];
+        foreach (var row in rows)
+        {
+            for (var i = 0; i < count && i < row.Length; i++)
+            {
+                if (row[i] is double v && Math.Abs(v % 1) > 1e-9)
+                {
+                    result[i] = true;
+                }
+            }
+        }
+
+        return result;
     }
 
     private static string Label(Aggregate aggregate) => aggregate switch
@@ -641,6 +691,6 @@ internal static class QueryEngine
         };
     }
 
-    private static string Format(double value) =>
-        Math.Abs(value % 1) < 1e-9 ? value.ToString("N0", CultureInfo.CurrentCulture) : value.ToString("N2", CultureInfo.CurrentCulture);
+    private static string Format(double value, bool decimals) =>
+        value.ToString(decimals ? "N2" : "N0", CultureInfo.CurrentCulture);
 }

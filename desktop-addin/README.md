@@ -78,7 +78,8 @@ desktop-addin/
       ├─ ZaynRibbon.cs         the Zayn ribbon tab and its buttons
       ├─ TaskPaneManager.cs    one side panel per workbook window
       ├─ ZaynPane.cs           the chat panel: header, chips, conversation, input
-      ├─ ChatView.cs           owner-drawn WhatsApp-style bubbles + thinking dots
+      ├─ ChatView.cs           owner-drawn chat: names + times, formatted answers, Copy, thinking
+      ├─ ChatHeader.cs         painted brand bar with live status (DPI-safe)
       └─ Brand.cs              colours, fonts, logo in one place
 ```
 

@@ -121,7 +121,7 @@ internal static class PhoneTools
         var valid = rows.Count - bad.Count;
         var excelRow = table.Grid.FirstRow;
 
-        var text = new StringBuilder($"I checked {rows.Count:N0} numbers in \"{column.Name}\":\n");
+        var text = new StringBuilder($"# Checked {rows.Count:N0} numbers in \"{column.Name}\"\n");
         text.AppendLine($"  ✅ {valid:N0} valid");
 
         if (bad.Count > 0)
