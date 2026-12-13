@@ -34,6 +34,22 @@ internal static class EditCommands
     private static readonly Regex ByMeaning = new(
         @"^\s*(?:please\s+)?(?:change|set|update|make)\s+(?:the\s+)?(?<target>.+?)\s+(?:to|=|as)\s+(?<value>.+?)\s*[.!]?\s*$", Options);
 
+    // Other everyday ways to give a value. A value (number or "quoted text") is always at the end
+    // or straight after the verb; everything else is the target ("price on snacks").
+    private const string Value = @"(?<value>-?[$]?\d[\d,]*(?:\.\d+)?|""[^""]*"")";
+
+    // "add price on snacks of 1", "put the price for snacks as 1", "fill in price for snacks 1"
+    private static readonly Regex FillTargetFirst = new(
+        @"^\s*(?:please\s+)?(?:add|put|enter|fill(?:\s+in)?|type|insert|record|write)\s+(?:the\s+)?(?<target>.+?)\s*(?:\b(?:of|as|to|with|at)\b|=|:)?\s*" + Value + @"\s*[.!]?\s*$", Options);
+
+    // "add 1 as price for snacks", "put 1 for the snacks price"
+    private static readonly Regex FillValueFirst = new(
+        @"^\s*(?:please\s+)?(?:add|put|enter|type|insert|record|write|use)\s+" + Value + @"\s+(?:as|for|to|in|on)\s+(?:the\s+)?(?<target>.+?)\s*[.!]?\s*$", Options);
+
+    // "price for snacks is 1", "snacks price should be 1", "the price of snacks = 1"
+    private static readonly Regex Statement = new(
+        @"^\s*(?:the\s+)?(?<target>[^?]+?)\s+(?:is|=|should\s+be|must\s+be|will\s+be)\s+" + Value + @"\s*[.!]?\s*$", Options);
+
     /// <returns>A reply when the message was an edit command; null when it wasn't one.</returns>
     public static string? TryHandle(string message, SheetData data, Table table)
     {
@@ -82,6 +98,17 @@ internal static class EditCommands
             }
         }
 
+        // "add price on snacks of 1", "add 1 as price for snacks", "price for snacks is 1".
+        // Only when the words clearly name ONE column and a row; otherwise it's not an edit.
+        foreach (var form in new[] { FillValueFirst, FillTargetFirst, Statement })
+        {
+            match = form.Match(message);
+            if (match.Success && Meaning(match.Groups["target"].Value, table) is { } meant)
+            {
+                return ChangeWhere(data, table, meant.Column, meant.Filters, ParseValue(match.Groups["value"].Value.Trim('"').TrimStart('$')), meant.Guesses);
+            }
+        }
+
         match = ReplaceValue.Match(message);
         if (match.Success)
         {
@@ -89,6 +116,18 @@ internal static class EditCommands
         }
 
         return null;
+    }
+
+    /// <summary>"price on snacks" → the Price column, rows where Item is Snacks. Null unless exactly one column and a row are named.</summary>
+    private static (int Column, List<Filter> Filters, List<string> Guesses)? Meaning(string target, Table table)
+    {
+        var text = SheetLanguage.Normalize(target);
+        var guesses = new List<string>();
+        var filters = SheetLanguage.Values(text, table, guesses);
+        var columns = SheetLanguage.Columns(text, table, guesses)
+            .Where(m => filters.All(f => f.Column != m.Column))
+            .Select(m => m.Column).Distinct().ToList();
+        return columns.Count == 1 && filters.Count > 0 ? (columns[0], filters, guesses) : null;
     }
 
     private static string ChangeCell(SheetData data, Table table, int row, int column, object value)

@@ -172,7 +172,8 @@ internal static class SheetFixer
 
         if (issue.Title.StartsWith("Missing values", System.StringComparison.Ordinal))
         {
-            return $"{where}: only you know the right value. Type it in, or say \"change {issue.Cells[0]} to …\".";
+            var example = System.Text.RegularExpressions.Regex.Match(issue.Detail, "e\\.g\\. \"([^\"]+)\"").Groups[1].Value;
+            return $"{where}: only you know the right value. Tell me, e.g. \"{(example.Length > 0 ? example : $"change {issue.Cells[0]} to …")}\".";
         }
 
         if (issue.Action == "fill down")

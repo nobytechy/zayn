@@ -58,10 +58,18 @@ internal static class SheetEditor
     /// <summary>True only while Zayn itself is writing cells.</summary>
     public static bool IsWriting { get; private set; }
 
+    /// <summary>Tests only: receives changes instead of Excel. Never set in the add-in.</summary>
+    internal static Func<PendingChange, string>? TestWriter { get; set; }
+
     /// <summary>Main thread only.</summary>
     public static string Apply(PendingChange change)
     {
         Pending = null;
+        if (TestWriter != null)
+        {
+            return TestWriter(change);
+        }
+
         using var com = new ComScope();
         dynamic app = ExcelDnaUtil.Application;
 

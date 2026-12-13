@@ -131,8 +131,12 @@ internal static class SheetChecker
                                         Enumerable.Range(0, g.Columns).Any(x => !g.IsEmpty(p.R, x))).ToList();   // a fully blank row is a separator
             if (filled.Count >= 5 && gaps.Count > 0 && filled.Count >= 0.85 * span)
             {
+                var first = gaps[0];
+                var label = Enumerable.Range(0, g.Columns).Where(x => x != c && g.Values[first.R, x] is string s && s.Trim().Length > 0)
+                    .Select(x => ((string)g.Values[first.R, x]!).Trim()).FirstOrDefault();
+                var example = label == null ? $"change {g.Address(first.R, first.C)} to …" : $"{name.ToLowerInvariant()} for {label} is …";
                 issues.Add(Issue(1, $"Missing values in \"{name}\"",
-                    "Every other row has a value here.", g, gaps));
+                    $"Every other row has a value here. Tell me the value, e.g. \"{example}\".", g, gaps));
             }
         }
 

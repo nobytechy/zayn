@@ -98,6 +98,7 @@ def start_here(wb):
         ("Number slips", 'Ask: "check my sheet"', "Total E14 leaves out 3 rows; Sales = Qty × Price wrong in E10; decimal slip D5; different price D8; missing price D11; extra space A7"),
         ("Number slips", 'Ask: "fix my sheet", reply yes, then undo', "Fixes the total, E10, D5, D11, A7. D8 (2.0) is left: say \"use the usual prices\" if it wasn't a discount"),
         ("Mistakes", 'Ask: "correct this sheet"', "Lists B4 (text → 12), D5 (typed 99 → =B5*C5), D6 (=B6*C5 → =B6*C6), D10; C8 and row 7 under 'These need you'. Reply yes, check, then undo"),
+        ("Mistakes", 'Ask: "add price on snacks of 1" (or "snacks price is 1")', "Changed Price (C8) from (empty) to 1; say undo to put it back"),
         ("Mistakes", 'Ask: "clear duplicate rows"', "Offers to empty row 7 (same as row 2) and waits for yes"),
         ("Salaries", 'Ask: "fix my sheet"', "Nothing to fix: the Total row's =SUM formulas are left alone"),
         ("Sales", 'Ask: "change beer price to 3"', "Lists every Beer row's Price cell and asks first; yes, then undo"),
