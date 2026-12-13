@@ -1,0 +1,20 @@
+# Normalise line endings so Windows (CRLF) and Linux/Mac (LF) developers
+# don't produce noisy diffs where every line "changed".
+* text=auto
+
+# Files that Windows tools expect with CRLF
+*.sln     text eol=crlf
+*.csproj  text eol=crlf
+*.ps1     text eol=crlf
+*.cmd     text eol=crlf
+
+# Files that must stay LF (shell scripts break with CRLF)
+*.sh      text eol=lf
+
+# Binary files: never try to merge or change line endings
+*.xlsx    binary
+*.xlsm    binary
+*.xll     binary
+*.dll     binary
+*.png     binary
+*.ico     binary
