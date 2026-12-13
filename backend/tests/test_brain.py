@@ -104,3 +104,11 @@ async def test_busy_model_falls_back_to_the_next_one():
         seen.clear()
         await planner.plan(BrainRequest.model_validate({"question": "again?", "sheet": SHEET}))
         assert seen == ["lite-model:generateContent"]
+
+
+def test_column_names_match_whatever_the_case():
+    req = BrainRequest.model_validate({"question": "x", "sheet": SHEET})
+    answer = BrainAnswer.model_validate({"type": "plan", "plan": {
+        "measures": ["sales"], "group_by": "BRANCH", "filters": [{"column": "product", "values": ["Beer"]}]}})
+    plan = validate(answer, req).plan
+    assert plan.measures == ["Sales"] and plan.group_by == "Branch" and plan.filters[0].column == "Product"

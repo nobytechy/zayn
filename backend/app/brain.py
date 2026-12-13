@@ -65,14 +65,30 @@ def build_prompt(request: BrainRequest) -> str:
 
 
 def validate(answer: BrainAnswer, request: BrainRequest) -> BrainAnswer:
-    """Reject plans that name columns the sheet doesn't have (the model invented them)."""
+    """Reject plans that name columns the sheet doesn't have (the model invented them).
+
+    Matching ignores case: "sales" from the model means the sheet's "Sales". Names are then
+    rewritten to the sheet's exact spelling, so everything downstream sees one form.
+    """
     if answer.type == "plan":
-        if answer.plan is None:
+        plan = answer.plan
+        if plan is None:
             raise ValueError("plan missing")
-        known = {c.name for c in request.sheet.columns}
-        unknown = answer.plan.columns_used() - known
+        exact = {c.name.casefold(): c.name for c in request.sheet.columns}
+        unknown = {n for n in plan.columns_used() if n.casefold() not in exact}
         if unknown:
             raise ValueError(f"unknown columns: {sorted(unknown)}")
+
+        def fix(name: str) -> str:
+            return exact[name.casefold()]
+
+        plan.measures = [fix(m) for m in plan.measures]
+        plan.group_by = fix(plan.group_by) if plan.group_by else None
+        for f in plan.filters:
+            f.column = fix(f.column)
+        if plan.difference:
+            plan.difference.plus = fix(plan.difference.plus)
+            plan.difference.minus = fix(plan.difference.minus)
     elif not answer.text:
         raise ValueError("empty reply")
     return answer
