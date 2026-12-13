@@ -3,10 +3,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
-using ExcelDna.Integration;
 using ExcelDna.Integration.CustomUI;
 using Zayn.ExcelAddin.Diagnostics;
+using Zayn.ExcelAddin.Excel;
 
 namespace Zayn.ExcelAddin.Ui;
 
@@ -45,12 +46,12 @@ public sealed class ZaynRibbon : ExcelRibbon
                   onAction='OnAskZayn' />
         </group>
         <group id='zaynHelp' label='Help'>
-          <button id='selectedCell'
-                  label='Selected cell'
-                  imageMso='FindDialog'
-                  screentip='Show the selected cell'
-                  supertip='Shows the address and value of the selected cell. A quick check that Zayn can read your workbook.'
-                  onAction='OnSelectedCell' />
+          <button id='workbookInfo'
+                  label='This workbook'
+                  imageMso='FileProperties'
+                  screentip='About this workbook'
+                  supertip='Shows the sheets, data size and named ranges Zayn can see in this workbook.'
+                  onAction='OnWorkbookInfo' />
           <button id='openLogs'
                   label='Open logs'
                   imageMso='FileOpen'
@@ -110,14 +111,56 @@ public sealed class ZaynRibbon : ExcelRibbon
         }
     }
 
-    /// <summary>Called by Excel when "Selected cell" is clicked.</summary>
-    public void OnSelectedCell(IRibbonControl control)
+    /// <summary>Called by Excel when "This workbook" is clicked.</summary>
+    /// <remarks>
+    /// Ribbon callbacks run on Excel's main thread, which is where COM calls must happen,
+    /// so we can read the workbook directly here.
+    /// </remarks>
+    public void OnWorkbookInfo(IRibbonControl control)
     {
-        Log.Debug("Ribbon: Selected cell clicked");
+        try
+        {
+            Log.Debug("Ribbon: This workbook clicked");
+            var summary = WorkbookInspector.ReadActive();
+            if (summary == null)
+            {
+                Show("Open or create a workbook first.");
+                return;
+            }
 
-        // Ribbon clicks are not a safe moment to call Excel's C API. QueueAsMacro runs our
-        // code as soon as Excel is ready, in a "macro context" where those calls are allowed.
-        ExcelAsyncUtil.QueueAsMacro(ShowSelectedCell);
+            // Privacy rule: log counts only. Sheet and range names can reveal business details.
+            Log.Info($"Inspected workbook: {summary.Sheets.Count} sheets, " +
+                     $"{summary.NamedRanges.Count} named ranges, {summary.UsedCells} used cells on active sheet");
+
+            Show(Format(summary));
+        }
+        catch (COMException ex) when (ExcelBusy.IsBusy(ex))
+        {
+            Log.Debug("Excel busy; workbook info skipped");
+            Show(ExcelBusy.UserMessage);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Reading the workbook failed", ex);
+            Show("Sorry, Zayn couldn't read this workbook.\n\n" + ex.Message);
+        }
+    }
+
+    private static string Format(WorkbookSummary s)
+    {
+        var text = new StringBuilder()
+            .AppendLine(s.Name)
+            .AppendLine(s.Folder == null ? "Not saved yet" : "Saved in: " + s.Folder)
+            .AppendLine()
+            .AppendLine($"Sheets ({s.Sheets.Count}): {string.Join(", ", s.Sheets)}")
+            .AppendLine(s.UsedRange == null
+                ? $"Active sheet: {s.ActiveSheet} (no cells, e.g. a chart sheet)"
+                : $"Active sheet: {s.ActiveSheet}, data in {s.UsedRange} ({s.UsedCells:N0} cells)")
+            .AppendLine()
+            .Append(s.NamedRanges.Count == 0
+                ? "Named ranges: none"
+                : $"Named ranges ({s.NamedRanges.Count}): {string.Join(", ", s.NamedRanges)}");
+        return text.ToString();
     }
 
     /// <summary>Called by Excel when "Open logs" is clicked.</summary>
@@ -137,47 +180,6 @@ public sealed class ZaynRibbon : ExcelRibbon
             Show("Zayn couldn't open the log folder:\n\n" + Log.Folder);
         }
     }
-
-    private static void ShowSelectedCell()
-    {
-        // Rule for every UI entry point: catch everything and show a friendly message.
-        // An unhandled exception here could leave the user with a dead button and no clue why.
-        try
-        {
-            if (XlCall.Excel(XlCall.xlfSelection) is not ExcelReference selection)
-            {
-                Show("Please select a cell first (a chart or picture is selected).");
-                return;
-            }
-
-            // xlfReftext turns a reference into text like "[Book1]Sheet1!$B$3".
-            var address = (string)XlCall.Excel(XlCall.xlfReftext, selection, true);
-            var value = selection.GetValue();
-
-            // Privacy rule: log WHAT happened and WHERE, never the cell's contents.
-            Log.Debug($"Read selection {address}");
-
-            Show(value is object[,] block
-                ? $"{address}\n\n{block.GetLength(0)} rows × {block.GetLength(1)} columns selected."
-                : $"{address}\n\nValue: {Describe(value)}");
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Reading the selection failed", ex);
-            Show("Sorry, Zayn couldn't read the selection.\n\n" + ex.Message);
-        }
-    }
-
-    /// <summary>Turns Excel's special values into words a person understands.</summary>
-    private static string Describe(object value) => value switch
-    {
-        ExcelEmpty => "(empty)",
-        ExcelError err => $"an error ({err})",
-        string s => $"\"{s}\" (text)",
-        double d => $"{d} (number)",
-        bool b => $"{b} (true/false)",
-        _ => value?.ToString() ?? "(nothing)",
-    };
 
     private static void Show(string message) =>
         MessageBox.Show(message, "Zayn", MessageBoxButtons.OK, MessageBoxIcon.Information);

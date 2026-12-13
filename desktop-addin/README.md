@@ -31,7 +31,7 @@ Check your Excel: File → Account → About Excel.
 5. In any cell: `=ZAYN.HELLO("Noby")` → `Hello Noby, from Zayn`
    and `=ZAYN.VERSION()` → the version from the `.csproj`.
 6. The **Zayn** tab appears first on the ribbon (right after File). **Ask Zayn** opens the
-   side panel for that workbook window; **Help → Selected cell** shows the selection.
+   side panel for that workbook window; **Help → This workbook** shows what Zayn can see.
 
 If the Zayn tab doesn't appear: File → Options → Advanced → General → tick
 **Show add-in user interface errors**, reload the add-in, and read the error Excel shows.
@@ -47,6 +47,10 @@ desktop-addin/
    ├─ AddIn.cs                 lifecycle: AutoOpen / AutoClose, safety nets
    ├─ AppInfo.cs               version and bitness, reported consistently
    ├─ Functions.cs             worksheet functions (=ZAYN.*)
+   ├─ Excel/                   the ONLY place that talks COM to Excel
+   │  ├─ ComScope.cs           tracks and releases every COM object we obtain
+   │  ├─ ExcelBusy.cs          recognises "Excel is busy" errors
+   │  └─ WorkbookInspector.cs  reads workbook facts into plain .NET values
    ├─ Diagnostics/Log.cs       file logger (see docs/decisions/0002)
    ├─ Resources/zayn-logo.png  logo, embedded into the DLL (placeholder; replace freely)
    └─ Ui/
@@ -61,3 +65,15 @@ desktop-addin/
 `%LOCALAPPDATA%\Zayn\logs\zayn-YYYYMMDD.log` (ribbon: Zayn → Help → **Open logs**).
 One file per day, kept 14 days. Debug builds log more detail than Release builds.
 Logs never contain cell contents, only actions, addresses and errors.
+
+## COM rules (read before touching Excel/)
+
+1. Every COM object you ask Excel for goes through `ComScope.Track()` and is released.
+2. No "two dots": `wb.Worksheets.Count` hides an object you can't release. One step at a time.
+3. Never release `ExcelDnaUtil.Application`; Excel-DNA owns it.
+4. COM objects never leave `Excel/`: return plain .NET values (records, strings, numbers).
+5. Call COM only on Excel's main thread.
+6. "Excel is busy" (`ExcelBusy.IsBusy`) is normal: tell the user, or retry later. Never crash.
+
+Leak test: close Excel, then check Task Manager → Details. `EXCEL.EXE` must disappear within
+a few seconds. If it stays, something wasn't released.

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using ExcelDna.Integration;
 using ExcelDna.Integration.CustomUI;
 using Zayn.ExcelAddin.Diagnostics;
+using Zayn.ExcelAddin.Excel;
 
 namespace Zayn.ExcelAddin.Ui;
 
@@ -15,8 +16,7 @@ namespace Zayn.ExcelAddin.Ui;
 /// ONE window. With three workbooks open there can be three Zayn panes. So we keep one pane
 /// per window, keyed by the window's handle (Hwnd, a number Windows gives every window).
 ///
-/// This is our first use of Excel's COM object model (Application → ActiveWindow → Hwnd).
-/// Step 5 covers COM properly; note the ReleaseComObject in <see cref="ActiveWindowHandle"/>.
+/// The window handle comes from Excel's COM object model (Application → ActiveWindow → Hwnd).
 /// </remarks>
 internal static class TaskPaneManager
 {
@@ -64,28 +64,10 @@ internal static class TaskPaneManager
 
     private static long ActiveWindowHandle()
     {
-        // ExcelDnaUtil.Application is Excel's root COM object. Excel-DNA owns and caches it,
-        // so we never release it ourselves.
-        dynamic app = ExcelDnaUtil.Application;
-        object? window = null;
-        try
-        {
-            window = app.ActiveWindow;   // null when no workbook is open
-            if (window == null)
-            {
-                return 0;
-            }
-
-            return (long)((dynamic)window).Hwnd;
-        }
-        finally
-        {
-            // WE asked for this Window object, so WE release it. Forgetting this is how
-            // add-ins leave EXCEL.EXE running in the background after the user closes it.
-            if (window != null && Marshal.IsComObject(window))
-            {
-                Marshal.ReleaseComObject(window);
-            }
-        }
+        // See Excel/ComScope.cs for why every COM object we ask for gets tracked and released.
+        using var com = new ComScope();
+        dynamic app = ExcelDnaUtil.Application;   // owned by Excel-DNA: never Track() it
+        var window = com.Track(app.ActiveWindow);  // null when no workbook is open
+        return window == null ? 0L : (long)window.Hwnd;
     }
 }
