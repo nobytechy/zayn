@@ -20,7 +20,7 @@
     <AssemblyName>Zayn.ExcelAddin</AssemblyName>
 
     <!-- Our product version. Bump on every release (semantic versioning: MAJOR.MINOR.PATCH). -->
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Company>Zayn</Company>
     <Product>Zayn for Excel</Product>
   </PropertyGroup>
@@ -36,8 +36,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Part of .NET Framework itself (no download): used for simple message boxes. -->
-    <Reference Include="System.Windows.Forms" />
+    <!-- Parts of .NET Framework itself (nothing to download, nothing extra to ship). -->
+    <Reference Include="System.Windows.Forms" />  <!-- message boxes, the side panel -->
+    <Reference Include="System.Drawing" />        <!-- colours, fonts, the logo bitmap -->
+    <Reference Include="Microsoft.CSharp" />      <!-- `dynamic`, for Excel's COM objects -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compiled INTO the DLL. LogicalName fixes the name we load it by in Brand.Logo(). -->
+    <EmbeddedResource Include="Resources\zayn-logo.png" LogicalName="zayn-logo.png" />
   </ItemGroup>
 
 </Project>

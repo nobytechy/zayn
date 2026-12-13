@@ -1,0 +1,32 @@
+using System.Drawing;
+using System.IO;
+using System.Reflection;
+
+namespace Zayn.ExcelAddin.Ui;
+
+/// <summary>
+/// Zayn's look in one place: colours, fonts, logo. Change the brand here, not in every screen.
+/// </summary>
+internal static class Brand
+{
+    public static readonly Color Primary = Color.FromArgb(15, 123, 95);   // #0F7B5F emerald
+    public static readonly Color Text = Color.FromArgb(40, 40, 40);
+    public static readonly Color MutedText = Color.FromArgb(110, 110, 110);
+
+    public const string FontFamily = "Segoe UI";
+
+    /// <summary>
+    /// Loads the logo that is embedded inside our DLL (see EmbeddedResource in the .csproj).
+    /// Embedding means there's no loose image file to lose or tamper with on the client's PC.
+    /// </summary>
+    public static Bitmap Logo()
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("zayn-logo.png")
+            ?? throw new FileNotFoundException("Embedded resource zayn-logo.png is missing.");
+
+        // GDI+ quirk: a Bitmap made from a stream needs that stream open for its whole life.
+        // Copying it into a new Bitmap lets us close the stream safely.
+        using var fromStream = new Bitmap(stream);
+        return new Bitmap(fromStream);
+    }
+}

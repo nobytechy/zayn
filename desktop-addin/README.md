@@ -30,8 +30,8 @@ Check your Excel: File → Account → About Excel.
 4. Opening an `.xll` starts Excel with no workbook. Press **Ctrl+N** for a blank one.
 5. In any cell: `=ZAYN.HELLO("Noby")` → `Hello Noby, from Zayn`
    and `=ZAYN.VERSION()` → the version from the `.csproj`.
-6. The **Zayn** tab appears on the ribbon. **Selected cell** shows the address and value
-   of the current selection.
+6. The **Zayn** tab appears first on the ribbon (right after File). **Ask Zayn** opens the
+   side panel for that workbook window; **Help → Selected cell** shows the selection.
 
 If the Zayn tab doesn't appear: File → Options → Advanced → General → tick
 **Show add-in user interface errors**, reload the add-in, and read the error Excel shows.
@@ -48,7 +48,12 @@ desktop-addin/
    ├─ AppInfo.cs               version and bitness, reported consistently
    ├─ Functions.cs             worksheet functions (=ZAYN.*)
    ├─ Diagnostics/Log.cs       file logger (see docs/decisions/0002)
-   └─ Ui/ZaynRibbon.cs         the Zayn ribbon tab and its buttons
+   ├─ Resources/zayn-logo.png  logo, embedded into the DLL (placeholder; replace freely)
+   └─ Ui/
+      ├─ ZaynRibbon.cs         the Zayn ribbon tab and its buttons
+      ├─ TaskPaneManager.cs    one side panel per workbook window
+      ├─ ZaynPane.cs           what the side panel shows
+      └─ Brand.cs              colours, fonts, logo in one place
 ```
 
 ## Logs
