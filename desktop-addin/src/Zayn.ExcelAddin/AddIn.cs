@@ -1,5 +1,7 @@
 using System;
+using System.Windows.Forms;
 using ExcelDna.Integration;
+using Zayn.ExcelAddin.Activity;
 using Zayn.ExcelAddin.Diagnostics;
 using Zayn.ExcelAddin.Watching;
 
@@ -52,6 +54,15 @@ public sealed class AddIn : IExcelAddIn
         Log.Info("Zayn stopping");
         try
         {
+            ActivityTracker.FinishAll();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Finishing activity sessions failed", ex);
+        }
+
+        try
+        {
             ChangeWatcher.Stop();
         }
         catch (Exception ex)
@@ -64,6 +75,7 @@ public sealed class AddIn : IExcelAddIn
 
     private static void StartWatcher()
     {
+        // Independent starts: one failing must not stop the other.
         try
         {
             ChangeWatcher.Start();
@@ -72,6 +84,22 @@ public sealed class AddIn : IExcelAddIn
         {
             Log.Error("Change watcher failed to start", ex);
         }
+
+        try
+        {
+            ActivityTracker.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Activity tracking failed to start", ex);
+        }
+
+#if DEBUG
+        // Developer view only. Real clerks never see reports (owner-only, decided 2026-12-13):
+        // showing them what's detected would teach them how to avoid it.
+        ActivityTracker.Reported += report =>
+            MessageBox.Show(report.ToText(), "Zayn report (developer view)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+#endif
     }
 
     /// <summary>

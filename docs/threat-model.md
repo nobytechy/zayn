@@ -4,7 +4,11 @@ A living document. Every new manipulation idea goes in here **before** we decide
 and how to handle it. Status: ✅ covered · 🟡 partial · 🔜 planned (step) · ⛔ out of reach
 for an add-in (with the mitigation we offer instead).
 
-"Watched" means inside a range whose name starts with `ZAYN_`.
+Two levels of coverage:
+- **Every workbook, automatically** (`Activity/`, ADR 0003): changes to *existing* data are
+  summarised per session when the workbook closes, with before → after values.
+- **Protected ranges** (`ZAYN_…`, via *Protect cells*): instant alerts per edit, plus the
+  settings checks below. "Watched" below means inside such a range.
 
 ## 1. Changing the numbers
 
@@ -19,6 +23,10 @@ for an add-in (with the mitigation we offer instead).
 | 1.7 | Sort a watched range (moves amounts between rows/people) | Many cell changes → **Bulk** | ✅ step 6 |
 | 1.8 | Find & Replace across a sheet | Fires change events → Cell/Bulk | ✅ step 6 |
 | 1.9 | Change, then Undo to cover tracks | Undo fires a change too; both recorded | ✅ step 6 |
+| 1.9b | Change a value, print / send it, change it back | Session report: **changed back** finding (Alert) | ✅ activity |
+| 1.12 | Edit existing data in a workbook nobody protected (e.g. salaries) | Session report on close, header + row label context | ✅ activity |
+| 1.13 | Delete a whole sheet of data | Session report: **sheet removed** | ✅ activity |
+| 1.14 | Make edits, then close without saving (after printing) | Save status read from the file on disk: "closed WITHOUT saving" | ✅ activity |
 | 1.10 | Many small edits instead of one big one | Each recorded; backend rules look at frequency and sums | 🔜 backend rules |
 | 1.11 | Backdated rows inserted into a closed period | Recorded as edits; "closed period" rules on dashboard | 🔜 backend rules |
 
@@ -55,6 +63,7 @@ for an add-in (with the mitigation we offer instead).
 | 4.5 | Change the PC clock | Monotonic sequence numbers + server receive time | 🔜 steps 7–8 |
 | 4.6 | Stay offline to delay reporting | Records wait in the journal; dashboard flags "not synced for N days" | 🔜 step 8 |
 | 4.7 | Uninstall / disable Zayn, or kill Excel | Daily heartbeat missing; `starting` without `stopping` in log | 🔜 step 8 |
+| 4.10 | Close Excel itself straight after editing | Session may not be reported until session state is journaled | 🔜 step 7 |
 | 4.8 | Edit between two reconciliation scans, then change it back | Live events still catch both edits; only an events-off macro that restores within 2 min escapes | 🟡 shorter scan interval for high-risk clients |
 | 4.9 | Save As a new file and abandon the watched one | New file has the same `ZAYN_` names → watched; dashboard sees the original go quiet | 🟡 step 7 workbook ID |
 

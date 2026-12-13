@@ -53,6 +53,10 @@ desktop-addin/
    │  ├─ WorkbookInspector.cs  reads workbook facts into plain .NET values
    │  ├─ ExcelEvents.cs        hooks Excel's SheetChange / WorkbookActivate events
    │  └─ CellText.cs           culture-independent text for values and addresses
+   ├─ Activity/
+   │  ├─ ActivityTracker.cs    follows every workbook open → close (ADR 0003)
+   │  └─ SessionReport.cs      findings, risk levels, plain-language report
+   ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/
    │  ├─ ChangeRecord.cs       one observed change (plain data)
    │  └─ ChangeWatcher.cs      live events + 2-minute reconciliation of ZAYN_ ranges
@@ -89,3 +93,11 @@ Name any range with a name starting `ZAYN_` (Name Box → `ZAYN_Cash` → Enter)
 edits, formula overwrites, structural changes and the settings that can hide numbers.
 The ribbon's status button shows **Not watching / Watching / N changes**.
 Full list of covered manipulations: [`docs/threat-model.md`](../docs/threat-model.md).
+
+## Activity reports (every workbook, no setup)
+
+When any workbook closes, Zayn summarises changes to data that **already existed** when it
+was opened: modified, cleared, formulas overwritten, changed-then-changed-back, rows and
+sheets removed, and whether the file was saved. Filling in blank cells is normal data entry
+and is only counted. Debug builds show the report on screen; release builds send it to the
+owner only.

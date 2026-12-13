@@ -95,8 +95,8 @@ internal static class ChangeWatcher
         // Rule for event handlers: never throw back into Excel.
         try
         {
+            // The event sink owns and releases `workbook`; we must not release it here.
             using var com = new ComScope();
-            com.Track(workbook);
             Reconcile(com, workbook);
             UpdateActiveCount(com);
         }
@@ -110,9 +110,8 @@ internal static class ChangeWatcher
     {
         try
         {
+            // The event sink owns and releases sheetObject/targetObject; we must not release them.
             using var com = new ComScope();
-            com.Track(sheetObject);     // Excel passed these to us; we release them when done
-            com.Track(targetObject);
             dynamic sheet = sheetObject;
             dynamic target = targetObject;
 
@@ -218,6 +217,10 @@ internal static class ChangeWatcher
         try
         {
             ReconcileOpenWorkbooks();
+
+            // Same 2-minute heartbeat also finishes activity sessions for workbooks that closed
+            // without a deactivate event we could act on.
+            Activity.ActivityTracker.CheckForClosedWorkbooks();
         }
         catch (COMException ex) when (ExcelBusy.IsBusy(ex))
         {
