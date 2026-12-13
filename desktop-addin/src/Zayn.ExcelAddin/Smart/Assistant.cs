@@ -18,7 +18,7 @@ internal static class Assistant
 {
     public const string Greeting =
         "Hi, I'm Zayn. I work on the sheet you have open.\n\n" +
-        "Try: \"check my sheet\" to find mistakes that can cost money.";
+        "Try: \"check my sheet\", \"what's the total\", or \"total sales per branch\".";
 
     /// <summary>Main thread only (skills read Excel).</summary>
     public static string Reply(string message)
@@ -35,8 +35,24 @@ internal static class Assistant
             return Greeting;
         }
 
-        return "I can already check this sheet for mistakes: just say \"check my sheet\".\n\n" +
-               "Questions like \"total sales per branch\" need my AI brain, which is being connected next.";
+        // Calculations: our simple reader turns the question into a plan; the engine runs it.
+        var data = SheetReader.ReadActiveSheet();
+        if (data.Grid == null)
+        {
+            return data.Note ?? "I couldn't read this sheet.";
+        }
+
+        var table = new Table(data.Grid);
+        var plan = QueryEngine.Parse(message, table);
+        if (plan != null)
+        {
+            return QueryEngine.Answer(plan, table);
+        }
+
+        return "I didn't catch that one yet. I can:\n" +
+               "  • check this sheet for mistakes: \"check my sheet\"\n" +
+               "  • calculate: \"total\", \"average price\", \"total sales per branch\", \"how many rows\"\n\n" +
+               "Harder questions will work once my AI brain is connected.";
     }
 
     private static string Format(CheckResult result)

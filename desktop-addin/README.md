@@ -59,7 +59,9 @@ desktop-addin/
    │  └─ SessionReport.cs      findings, risk levels, plain-language report
    ├─ Smart/
    │  ├─ Assistant.cs          routes chat messages to skills (AI brain next)
-   │  └─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
+   │  ├─ SheetReader.cs        active sheet → Grid (3 bulk COM reads, shared by skills)
+   │  ├─ SheetChecker.cs       "Check my sheet": deterministic mistake finder
+   │  └─ QueryEngine.cs        plans + exact calculations (+ the matching Excel formula)
    ├─ Polyfills/               lets modern C# compile on .NET Framework 4.8
    ├─ Watching/
    │  ├─ ChangeRecord.cs       one observed change (plain data)

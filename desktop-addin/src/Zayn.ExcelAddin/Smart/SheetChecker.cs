@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using ExcelDna.Integration;
 using Zayn.ExcelAddin.Excel;
 
 namespace Zayn.ExcelAddin.Smart;
@@ -18,54 +17,24 @@ internal sealed record CheckResult(string Sheet, int Rows, int Columns, IReadOnl
 /// </summary>
 /// <remarks>
 /// Two halves, on purpose:
-/// 1. <see cref="CheckActiveSheet"/> reads the sheet from Excel (COM) in a few bulk calls.
+/// 1. <see cref="SheetReader"/> reads the sheet from Excel (COM) in a few bulk calls.
 /// 2. <see cref="Analyze"/> works on plain arrays only. No COM, so it's fast, can't leak Excel
 ///    objects, and could be unit-tested without Excel.
 /// </remarks>
 internal static class SheetChecker
 {
-    private const int MaxCells = 100_000;
     private const int MaxCellsListed = 8;
 
     /// <summary>Main thread only.</summary>
     public static CheckResult CheckActiveSheet()
     {
-        using var com = new ComScope();
-        dynamic app = ExcelDnaUtil.Application;
-        var sheet = com.Track(app.ActiveSheet);
-        if (sheet == null)
+        var data = SheetReader.ReadActiveSheet();
+        if (data.Grid == null)
         {
-            return new CheckResult(string.Empty, 0, 0, Array.Empty<SheetIssue>(), "Open a workbook first, then ask me again.");
+            return new CheckResult(data.Sheet, 0, 0, Array.Empty<SheetIssue>(), data.Note);
         }
 
-        string sheetName = sheet.Name;
-        object used;
-        try
-        {
-            used = com.Track(sheet.UsedRange);
-        }
-        catch (Exception)
-        {
-            return new CheckResult(sheetName, 0, 0, Array.Empty<SheetIssue>(), "This is a chart sheet, so there are no cells to check.");
-        }
-
-        dynamic range = used;
-        var rowsObject = com.Track(range.Rows);
-        var columnsObject = com.Track(range.Columns);
-        int rows = rowsObject.Count;
-        int columns = columnsObject.Count;
-        int firstRow = range.Row;
-        int firstColumn = range.Column;
-
-        if ((long)rows * columns > MaxCells)
-        {
-            return new CheckResult(sheetName, rows, columns, Array.Empty<SheetIssue>(),
-                $"This sheet is very large ({rows:N0} rows × {columns:N0} columns). Select a smaller area or split the data, and I'll check it.");
-        }
-
-        var grid = new Grid(rows, columns, firstRow, firstColumn);
-        grid.Fill((object?)range.Value2, (object?)range.Formula, (object?)range.FormulaR1C1);
-        return new CheckResult(sheetName, rows, columns, Analyze(grid), null);
+        return new CheckResult(data.Sheet, data.Grid.Rows, data.Grid.Columns, Analyze(data.Grid), null);
     }
 
     // ───────────────────────────── the rules ─────────────────────────────

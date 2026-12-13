@@ -59,6 +59,7 @@ public sealed class ZaynPane : UserControl
             WrapContents = false,
         };
         quickActions.Controls.Add(QuickButton("Check my sheet"));
+        quickActions.Controls.Add(QuickButton("What's the total?"));
 
         _conversation = new RichTextBox
         {
