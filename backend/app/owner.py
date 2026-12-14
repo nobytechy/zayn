@@ -4,6 +4,8 @@ Shapes are made for the dashboard screens, in plain words, so the phone does lit
 """
 from __future__ import annotations
 
+import json
+import re
 from collections import defaultdict
 from datetime import timedelta
 
@@ -13,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import security
-from .models import Device, Event, WorkSession, now
+from .models import Device, Event, JournalEntry, WorkSession, now
 from .sync import _aware, db, new_pairing_code
 
 router = APIRouter(prefix="/v1/owner")
@@ -97,6 +99,14 @@ def mark_seen(event_id: int, s: Session = Depends(db)):
     return {"ok": True}
 
 
+@router.post("/events/seen", dependencies=[Depends(owner)])
+def mark_all_seen(s: Session = Depends(db)):
+    for e in s.scalars(select(Event).where(Event.seen.is_(False))).all():
+        e.seen = True
+    s.commit()
+    return {"ok": True}
+
+
 @router.get("/sessions", dependencies=[Depends(owner)])
 def sessions(level: str | None = None, device: str | None = None, workbook_id: str | None = None, days: int = 30,
              q: str = "", s: Session = Depends(db)):
@@ -120,7 +130,83 @@ def session(session_id: str, s: Session = Depends(db)):
     if w is None:
         raise HTTPException(404, "Not found.")
     devices = {d.id: d for d in s.scalars(select(Device)).all()}
-    return {**_session_view(w, devices), "report": w.report, "path": w.path}
+    entries = s.scalars(select(JournalEntry).where(JournalEntry.session == session_id, JournalEntry.device_id == w.device_id)
+                        .order_by(JournalEntry.epoch, JournalEntry.seq).limit(TIMELINE_MAX + 1)).all()
+    return {**_session_view(w, devices), "report": w.report, "path": w.path, "machine": w.machine,
+            **parse_report(w.report), "timeline": timeline(entries[:TIMELINE_MAX]),
+            "timeline_more": len(entries) > TIMELINE_MAX}
+
+
+# ── reports, made presentable ──
+# The add-in sends its report as text (SessionReport.ToText). The text stays the record; here we
+# also split it into parts the dashboard can lay out. Anything we can't split is shown as it is.
+
+TIMELINE_MAX = 1000
+_VIA_ZAYN = "  (done through the Zayn chat)"
+_FINDING = re.compile(r"^\s{2}(⚠|•)\s(.+)$")
+_CHANGE = re.compile(r"^(?P<what>.+?): (?P<before>.*?) → (?P<after>.*?)(?:\s+\((?P<pct>[+-]?\d+)%\))?(?P<tail> while Zayn wasn't watching)?$")
+
+
+def parse_report(text: str) -> dict:
+    findings, notes, more = [], [], 0
+    for line in (text or "").splitlines():
+        if m := _FINDING.match(line):
+            findings.append(_finding(m.group(2), high=m.group(1) == "⚠"))
+        elif m := re.match(r"^\s{2}… and (\d+) more$", line):
+            more = int(m.group(1))
+        elif line.startswith("Also: "):
+            notes = [n.strip() for n in line[len("Also: "):].split(" · ") if n.strip()]
+    return {"items": findings, "items_more": more, "notes": notes}
+
+
+def _finding(text: str, high: bool) -> dict:
+    via_zayn = text.endswith(_VIA_ZAYN)
+    text = text.removesuffix(_VIA_ZAYN)
+    item = {"text": text, "high": high, "what": None, "before": None, "after": None, "change": None, "outside": False,
+            "via_zayn": via_zayn}
+    if " replaced by typed " in text and ": formula " in text:
+        what, rest = text.split(": formula ", 1)
+        before, after = rest.split(" replaced by typed ", 1)
+        return {**item, "what": what, "before": before, "after": after, "kind": "formula-replaced"}
+    if (m := _CHANGE.match(text)) and not text.startswith(("Saved as", "This file", "Sheet ")):
+        after = m.group("after")
+        return {**item, "what": m.group("what"), "before": m.group("before"), "after": after,
+                "change": int(m.group("pct")) if m.group("pct") else None, "outside": bool(m.group("tail")),
+                "kind": "deleted" if after == "(deleted)" else "changed"}
+    return {**item, "kind": "note"}
+
+
+def timeline(entries: list[JournalEntry]) -> list[dict]:
+    """Every edit and event of one session, in order, with its time: what the owner scrolls through."""
+    names: dict[str, tuple[str, str]] = {}   # sheet|cell -> (header, row label): sent on a cell's first edit only
+    out = []
+    for e in entries:
+        try:
+            f = json.loads(e.line)
+        except ValueError:
+            continue
+        at = _aware(e.at).isoformat()
+        if e.type == "edit":
+            key = f"{f.get('sheet', '')}|{f.get('cell', '')}"
+            if key not in names or f.get("header") or f.get("label"):
+                names[key] = (str(f.get("header") or names.get(key, ("", ""))[0]), str(f.get("label") or names.get(key, ("", ""))[1]))
+            header, label = names[key]
+            before, after = str(f.get("from") or ""), str(f.get("to") or "")
+            kind = "added" if not before else "deleted" if not after else "changed"
+            out.append({"at": at, "type": "edit", "kind": kind, "sheet": f.get("sheet", ""), "cell": f.get("cell", ""),
+                        "what": _what(header, label), "before": before, "after": after,
+                        "formula": bool(f.get("fromFormula") or f.get("toFormula")), "via_zayn": bool(f.get("viaZayn"))})
+        elif e.type == "finding":
+            out.append({"at": at, "type": "finding", "kind": str(f.get("kind", "")), "sheet": f.get("sheet", ""),
+                        "cell": f.get("cell", ""), "what": _what(str(f.get("header") or ""), str(f.get("label") or "")),
+                        "before": str(f.get("from") or ""), "after": str(f.get("to") or "")})
+        elif e.type in ("session-start", "session-end"):
+            out.append({"at": at, "type": e.type})
+    return out
+
+
+def _what(header: str, label: str) -> str:
+    return f'{header} for "{label}"' if header and label else header or label
 
 
 @router.get("/devices", dependencies=[Depends(owner)])

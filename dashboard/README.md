@@ -31,3 +31,11 @@ the PC sends its journal every 2 minutes when online (and keeps it safely when o
 ## Build for Netlify (later)
 
 `npm run build` makes `dist/`. Set `VITE_API_URL` to the cloud backend's address first.
+
+## How it's built
+
+- `src/layout/Shell.tsx`: the frame. Left menu, top bar (notifications, sign out), and a drawer behind the hamburger below 1024 px wide.
+- `src/layout/nav.ts`: the menu groups. To add a page, add a file in `src/pages/`, a `<Route>` in `src/App.tsx`, and a line here.
+- `src/pages/`: one file per page (Home, Alerts, Reports, ReportDetail, Workbooks, Pcs, ConnectPc, EditPc).
+- Report filters are kept in the address (`/reports?level=Alert&days=7`), so any filtered view can be linked.
+- `public/_redirects` lets Netlify serve the app for every address (`/reports/…` opened directly).

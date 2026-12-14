@@ -171,3 +171,46 @@ def test_times_keep_their_time_zone(client):
     client.post("/v1/sync", json={"epoch": j.epoch, "entries": j.lines}, headers=pc)
     session = client.get("/v1/owner/sessions", headers=owner(client)).json()[0]
     assert session["opened_at"].startswith("2026-12-13T19:00:00")   # = 19:00 UTC
+
+
+def test_a_report_is_laid_out_with_every_edit_and_its_time(client):
+    pc = pair(client)
+    j = Journal()
+    j.add(type="session-start", session="s9", workbookId="wb_" + "b" * 32, workbook="Zayn_Test_Workbook.xlsx",
+          path="C:\\t\\Zayn_Test_Workbook.xlsx", user="user", machine="NOBY")
+    j.add(type="edit", session="s9", sheet="Salaries", cell="D4", header="Gross", label="Nyasha Phiri", **{"from": "480", "to": "100"})
+    j.add(type="edit", session="s9", sheet="Salaries", cell="D4", **{"from": "100", "to": "120"})   # names only on the first edit
+    j.add(type="edit", session="s9", sheet="Sales", cell="C9", **{"from": "", "to": "37"})
+    j.add(type="session-end", session="s9", level="Alert", findings=3, newEntries=0, saveStatus="saved", report=(
+        "🔴 Zayn_Test_Workbook.xlsx — Alert: look at this now\nOpened 14 Dec 07:40, closed 07:43 · user on NOBY · saved\n\n"
+        "3 things to note:\n  ⚠ Gross for \"Nyasha Phiri\": 480 → 100  (-79%)\n  • Qty for \"Borrowdale\": 37 → 40  (+8%)\n"
+        "  • Excel closed without Zayn (crash, power cut, or forced closed in Task Manager). Zayn rebuilt this report from its journal.\n"
+        "  • Total for \"Tue\": formula =SUM(B2:B9) replaced by typed 1,195  (done through the Zayn chat)\n  … and 2 more\n\n"
+        "Also: 0 new entries (normal data entry) · 1 entries typed then removed"))
+    client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.25.1", "entries": j.lines}, headers=pc)
+
+    r = client.get("/v1/owner/sessions/s9", headers=owner(client)).json()
+    first, second, closed, formula = r["items"]
+    assert first == {**first, "high": True, "what": 'Gross for "Nyasha Phiri"', "before": "480", "after": "100", "change": -79, "kind": "changed"}
+    assert second["change"] == 8 and not second["high"]
+    assert closed["kind"] == "note" and closed["what"] is None
+    assert formula == {**formula, "kind": "formula-replaced", "before": "=SUM(B2:B9)", "after": "1,195", "via_zayn": True}
+    assert r["items_more"] == 2
+    assert r["notes"] == ["0 new entries (normal data entry)", "1 entries typed then removed"]
+
+    edits = [t for t in r["timeline"] if t["type"] == "edit"]
+    assert [e["what"] for e in edits] == ['Gross for "Nyasha Phiri"', 'Gross for "Nyasha Phiri"', ""]
+    assert [e["kind"] for e in edits] == ["changed", "changed", "added"]
+    assert r["timeline"][0]["type"] == "session-start" and r["timeline"][-1]["type"] == "session-end"
+    assert r["timeline"][0]["at"].endswith("+00:00") and not r["timeline_more"]
+
+
+def test_all_alerts_can_be_marked_seen_at_once(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)
+    client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.25.0", "entries": j.lines}, headers=pc)
+    o = owner(client)
+    assert client.get("/v1/owner/events?unseen=true", headers=o).json()
+    assert client.post("/v1/owner/events/seen", headers=o).json() == {"ok": True}
+    assert client.get("/v1/owner/events?unseen=true", headers=o).json() == []

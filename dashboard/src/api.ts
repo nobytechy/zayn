@@ -18,6 +18,18 @@ export interface Session {
   opened_at: string; closed_at: string | null; level: Level; findings: number; new_entries: number;
   save_status: string; recovered: boolean; report?: string; path?: string;
 }
+export interface Finding {
+  text: string; high: boolean; what: string | null; before: string | null; after: string | null;
+  change: number | null; outside: boolean; via_zayn: boolean; kind: "changed" | "deleted" | "formula-replaced" | "note";
+}
+export interface TimelineItem {
+  at: string; type: "edit" | "finding" | "session-start" | "session-end"; kind?: string; sheet?: string; cell?: string;
+  what?: string; before?: string; after?: string; formula?: boolean; via_zayn?: boolean;
+}
+export interface ReportDetail extends Session {
+  report: string; path: string; machine: string; items: Finding[]; items_more: number; notes: string[];
+  timeline: TimelineItem[]; timeline_more: boolean;
+}
 export interface Device {
   id: string; name: string; branch: string; machine: string; user: string; version: string;
   active: boolean; online: boolean; last_seen: string | null; records: number;
@@ -64,7 +76,8 @@ export const api = {
     Object.entries(f).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
     return call<Session[]>(`/v1/owner/sessions?${p}`);
   },
-  session: (id: string) => call<Session>(`/v1/owner/sessions/${encodeURIComponent(id)}`),
+  seenAll: () => call("/v1/owner/events/seen", { method: "POST" }),
+  session: (id: string) => call<ReportDetail>(`/v1/owner/sessions/${encodeURIComponent(id)}`),
   devices: () => call<Device[]>("/v1/owner/devices"),
   changeDevice: (id: string, change: Partial<Pick<Device, "name" | "branch" | "active">>) =>
     call<Device>(`/v1/owner/devices/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
@@ -85,5 +98,29 @@ export function ago(iso: string | null): string {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
+// Day-month and 24-hour times, as in Zayn's reports in Excel ("Mon 14 Dec, 07:40").
+const LOCALE = "en-GB";
+
 export const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** "Mon 14 Dec, 07:40" */
+export const dayTime = (iso: string) => when(iso);
+
+/** "Monday 14 December 2026" */
+export const longDate = (d: Date) => d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+/** "07:40:12": edits within a session are minutes apart, so seconds help. */
+export const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** "3 min", "1 h 20 min" */
+export function duration(from: string, to: string | null): string {
+  const minutes = Math.max(0, Math.round(((to ? new Date(to) : new Date()).getTime() - new Date(from).getTime()) / 60000));
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+export const plural = (n: number, word: string, many = word + "s") => `${n} ${n === 1 ? word : many}`;

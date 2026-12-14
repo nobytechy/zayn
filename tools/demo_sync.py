@@ -37,10 +37,20 @@ class Pc:
         self.lines.append({"seq": self.seq, "line": line, "hash": signature})
 
     def session(self, at: datetime, workbook: str, book_id: str, level: str, findings: int, entries: int, report: str,
-                minutes: int = 40, recovered: bool = False, saved: str = "saved") -> None:
+                minutes: int = 40, recovered: bool = False, saved: str = "saved", edits: list | None = None,
+                still_open: bool = False) -> None:
+        """edits: (minutes after opening, sheet, cell, header, row label, before, after), as the add-in journals them."""
         sid = uuid.uuid4().hex
         self.write(at, type="session-start", session=sid, workbookId=book_id, workbook=workbook,
                    path=f"C:\\Hollies\\{workbook}", user=self.user, machine=self.name)
+        named = set()
+        for minute, sheet, cell, header, label, before, after in edits or []:
+            first = (sheet, cell) not in named
+            named.add((sheet, cell))
+            self.write(at + timedelta(minutes=minute), type="edit", session=sid, sheet=sheet, cell=cell,
+                       **{"from": before, "to": after}, **({"header": header, "label": label} if first else {}))
+        if still_open:
+            return
         end = at + timedelta(minutes=minutes)
         self.write(end, type="session-end", session=sid, level=level, findings=findings, newEntries=entries,
                    saveStatus=saved, report=report, workbookId=book_id, **({"recovered": True} if recovered else {}))
@@ -78,22 +88,38 @@ def main() -> None:
         avondale.session(day(n, 9), "Avondale stock.xlsx", stock, "Info", 0, 12,
                          "🟢 Avondale stock.xlsx — Nothing to report\nAlso: 12 new entries (normal data entry)")
 
-    cbd.session(day(4, 16), "Salaries Dec.xlsx", salaries, "Alert", 2, 0,
-                "🔴 Salaries Dec.xlsx — Alert: look at this now\nOpened 16:00, closed 16:40 · tendai on CBD-OFFICE · saved\n\n"
-                "2 things to note:\n  ⚠ Gross for \"Nyasha Phiri\": 480 → 900  (+88%)\n  • Deductions for \"Nyasha Phiri\": 45 → 0 (deleted)\n\n"
-                "Also: 0 new entries (normal data entry)")
-    msasa.session(day(2, 22, 30), "Till totals.xlsx", till, "Alert", 1, 2,
-                  "🔴 Till totals.xlsx — Alert: look at this now\nOpened 22:30, closed 23:10 · rudo on MSASA-TILL · saved\n\n"
+    cbd.session(day(4, 16), "Salaries Dec.xlsx", salaries, "Alert", 2, 0, edits=[
+                    (6, "Salaries", "D7", "Gross", "Nyasha Phiri", "480", "650"),
+                    (7, "Salaries", "D7", "Gross", "Nyasha Phiri", "650", "900"),
+                    (12, "Salaries", "F7", "Deductions", "Nyasha Phiri", "45", ""),
+                    (31, "Salaries", "H2", "", "", "", "checked")],
+                report=
+                ("🔴 Salaries Dec.xlsx — Alert: look at this now\nOpened 16:00, closed 16:40 · tendai on CBD-OFFICE · saved\n\n"
+                "2 things to note:\n  ⚠ Gross for \"Nyasha Phiri\": 480 → 900  (+88%)\n  • Deductions for \"Nyasha Phiri\": 45 → (deleted)\n\n"
+                "Also: 0 new entries (normal data entry)"))
+    msasa.session(day(2, 22, 30), "Till totals.xlsx", till, "Alert", 1, 2, edits=[
+                      (4, "Week", "B10", "Tue", "Total", "=SUM(B2:B9)", "1,195"),
+                      (9, "Week", "B11", "Wed", "Total", "", "1,340"),
+                      (9, "Week", "C11", "Wed", "Card", "", "410")],
+                  report="🔴 Till totals.xlsx — Alert: look at this now\nOpened 22:30, closed 23:10 · rudo on MSASA-TILL · saved\n\n"
                   "1 thing to note:\n  ⚠ Total for \"Tue\": formula =SUM(B2:B9) replaced by typed 1,195\n\n"
                   "Also: 2 new entries (normal data entry)")
-    avondale.session(day(1, 18), "Avondale stock.xlsx", stock, "Review", 2, 4,
-                     "🟠 Avondale stock.xlsx — Review recommended\nOpened 18:00, closed 18:20 · chipo on AVONDALE-BAR · saved\n\n"
+    avondale.session(day(1, 18), "Avondale stock.xlsx", stock, "Review", 2, 4, edits=[
+                         (3, "Stock", "E14", "Closing", "Whisky (bottle)", "12", "9"),
+                         (5, "Stock", "C22", "Opening", "Gin (bottle)", "", "6")],
+                     report="🟠 Avondale stock.xlsx — Review recommended\nOpened 18:00, closed 18:20 · chipo on AVONDALE-BAR · saved\n\n"
                      "2 things to note:\n  • Saved as a new file: Avondale stock.xlsx → Avondale stock (2).xlsx (the original keeps the old contents)\n"
                      "  • Closing for \"Whisky (bottle)\": 12 → 9  (-25%)\n\nAlso: 4 new entries (normal data entry)")
     cbd.session(day(0, 7, 45), "Cash banked.xlsx", book(), "Review", 1, 3,
                 "🟠 Cash banked.xlsx — Review recommended\n\n1 thing to note:\n"
                 "  ⚠ Excel closed without Zayn (crash, power cut, or forced closed in Task Manager). Zayn rebuilt this report from its journal.\n\n"
                 "Also: 3 new entries (normal data entry)", recovered=True, saved="NOT saved (Excel closed abnormally)")
+
+    # A workbook open right now: its edits show while it's still open.
+    avondale.session(now - timedelta(minutes=25), "Avondale cash-up.xlsx", book(), "Info", 0, 0, still_open=True, edits=[
+        (2, "Cash", "C4", "Cash", "Fri 11 Dec", "", "1,240"),
+        (6, "Cash", "C5", "Cash", "Sat 12 Dec", "", "1,615"),
+        (14, "Cash", "C4", "Cash", "Fri 11 Dec", "1,240", "1,195")], report="")
 
     branches = {"MSASA-TILL": "Msasa", "CBD-OFFICE": "CBD", "AVONDALE-BAR": "Avondale"}
     for pc in (msasa, cbd, avondale):
