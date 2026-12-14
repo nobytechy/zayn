@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using ExcelDna.Integration.CustomUI;
+using Zayn.ExcelAddin.Activity;
 using Zayn.ExcelAddin.Diagnostics;
 using Zayn.ExcelAddin.Excel;
 using Zayn.ExcelAddin.Watching;
@@ -53,6 +54,7 @@ public sealed class ZaynRibbon : ExcelRibbon
             <button id='workbookInfo' label='About this workbook' onAction='OnWorkbookInfo' />
             <button id='checkRecords' label='Check Zayn&apos;s records' onAction='OnCheckRecords' />
             <button id='connect' label='Connect to the owner&apos;s dashboard…' onAction='OnConnect' />
+            <button id='syncNow' label='Send to the dashboard now' onAction='OnSyncNow' />
             <menuSeparator id='helpSep2' />
             <button id='openLogs' label='Open logs (for support)' onAction='OnOpenLogs' />
           </menu>
@@ -66,6 +68,15 @@ public sealed class ZaynRibbon : ExcelRibbon
     public static IRibbonUI? Ui { get; private set; }
 
     public override string GetCustomUI(string ribbonId) => RibbonXml;
+
+    /// <summary>
+    /// Excel is closing. This is the reliable "Excel exits" signal: Excel-DNA doesn't call
+    /// AutoClose on exit. Workbooks are already closed by now (the save prompts are done).
+    /// </summary>
+    public override void OnBeginShutdown(ref Array custom)
+    {
+        AddIn.Shutdown("Excel closing");
+    }
 
     /// <summary>
     /// Excel hands us a handle to our ribbon once it's built. We keep it so that later we can
@@ -237,6 +248,15 @@ public sealed class ZaynRibbon : ExcelRibbon
     }
 
     /// <summary>Pairs this PC with the owner's dashboard, using the one-time code the owner made there.</summary>
+    /// <summary>Sends everything now instead of waiting for the 2-minute round. Handy when testing.</summary>
+    public void OnSyncNow(IRibbonControl control)
+    {
+        Log.Info("Ribbon: Sync now clicked");
+        Cursor.Current = Cursors.WaitCursor;
+        ActivityTracker.CheckForClosedWorkbooks();   // a workbook closed a moment ago gets its report first
+        Show(Evidence.Sync.Message(Evidence.Sync.RunOnce()));
+    }
+
     public void OnConnect(IRibbonControl control)
     {
         Log.Info("Ribbon: Connect clicked");

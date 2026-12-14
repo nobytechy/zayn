@@ -718,6 +718,7 @@ internal static class ActivityTracker
             ("newEntries", report.NewEntries),
             ("saveStatus", report.SaveStatus),
             ("report", report.ToText())));
+        Sync.Soon();   // the owner sees it within seconds, not at the next 2-minute round
 
         try
         {

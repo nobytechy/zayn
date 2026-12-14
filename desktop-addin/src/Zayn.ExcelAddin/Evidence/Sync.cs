@@ -20,7 +20,8 @@ namespace Zayn.ExcelAddin.Evidence;
 ///   dashboard" on this PC sends it with this PC's journal key. The server answers with a device
 ///   token, kept encrypted for this Windows user (DPAPI).
 /// - Every 2 minutes (and 15 s after Excel starts): the signed lines the server hasn't got yet,
-///   in batches. No internet? Nothing is lost: the journal waits on disk and goes next time.
+///   in batches. A finished report goes a few seconds after it's written (<see cref="Soon"/>), and
+///   when Excel closes Zayn gives it a last few seconds (<see cref="Flush"/>). No internet? Nothing is lost: the journal waits on disk and goes next time.
 /// - Each sync is also a heartbeat, so the dashboard can show "this PC went quiet".
 /// - Runs on a background thread and only reads files: Excel never waits for the network.
 /// </remarks>
@@ -51,6 +52,45 @@ internal static class Sync
         _timer?.Dispose();
         _timer = null;
     }
+
+    /// <summary>What one sync round achieved, for the "Send to the dashboard now" button.</summary>
+    internal enum Outcome { Sent, NotConnected, Offline, Refused, Problem, Busy }
+
+    /// <summary>A report was just written: send it in a few seconds rather than at the next 2-minute round.</summary>
+    public static void Soon()
+    {
+        try
+        {
+            _timer?.Change(TimeSpan.FromSeconds(5), Every);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Stopping: Flush sends it.
+        }
+    }
+
+    /// <summary>Excel is closing: one last round, but never hold Excel open longer than <paramref name="max"/>.</summary>
+    public static void Flush(TimeSpan max)
+    {
+        try
+        {
+            System.Threading.Tasks.Task.Run(RunOnce).Wait(max);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"Sync: last round at exit didn't finish ({ex.GetType().Name}); it goes next time");
+        }
+    }
+
+    internal static string Message(Outcome outcome) => outcome switch
+    {
+        Outcome.Sent => "Done. The dashboard is up to date.",
+        Outcome.NotConnected => "This PC isn't connected yet. Use Help → Connect to the owner's dashboard.",
+        Outcome.Offline => "No connection to the dashboard right now. Nothing is lost: Zayn sends it as soon as it can.",
+        Outcome.Refused => "The dashboard no longer accepts this PC. Ask the owner to connect it again.",
+        Outcome.Busy => "Zayn is sending right now. Try again in a moment.",
+        _ => "The dashboard couldn't take the records. The owner is told; nothing is lost here.",
+    };
 
     // ───────────────────────────── pairing ─────────────────────────────
 
@@ -98,18 +138,21 @@ internal static class Sync
     // ───────────────────────────── syncing ─────────────────────────────
 
     /// <summary>One sync run: everything new, in batches; or just a heartbeat. Never throws, never overlaps.</summary>
-    public static void Run()
+    public static void Run() => RunOnce();
+
+    /// <summary>One round: sends what the server hasn't got. Never throws.</summary>
+    public static Outcome RunOnce()
     {
         if (Interlocked.Exchange(ref _running, 1) == 1)
         {
-            return;
+            return Outcome.Busy;
         }
 
         try
         {
             if (Load() is not { } device || Journal.Store is not { } store)
             {
-                return;
+                return Outcome.NotConnected;
             }
 
             for (var i = 0; i < MaxBatchesPerRun; i++)
@@ -134,13 +177,13 @@ internal static class Sync
                 if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
                     Log.Warn("Sync: the dashboard no longer accepts this PC (switched off by the owner?)");
-                    return;
+                    return Outcome.Refused;
                 }
 
                 if (!response.IsSuccessStatusCode)
                 {
                     Log.Warn($"Sync: dashboard returned HTTP {(int)response.StatusCode}");
-                    return;
+                    return Outcome.Problem;
                 }
 
                 var answer = Json.Deserialize<Dictionary<string, object>>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
@@ -149,22 +192,26 @@ internal static class Sync
                 if (answer.TryGetValue("problem", out var problem) && problem is string p && p.Length > 0)
                 {
                     Log.Warn("Sync: the dashboard reported a problem with the records (the owner sees it)");   // never the details
-                    return;
+                    return Outcome.Problem;
                 }
 
                 if (lines.Count < Batch)
                 {
-                    return;   // caught up
+                    return Outcome.Sent;   // caught up
                 }
             }
+
+            return Outcome.Sent;   // a big backlog: the rest goes next round
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException)
         {
             Log.Debug("Sync: offline, will try again");   // normal: no internet right now
+            return Outcome.Offline;
         }
         catch (Exception ex)
         {
             Log.Error("Sync failed", ex);
+            return Outcome.Problem;
         }
         finally
         {

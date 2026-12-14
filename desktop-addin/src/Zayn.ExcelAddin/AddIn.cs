@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Windows.Forms;
 using ExcelDna.Integration;
 using Zayn.ExcelAddin.Activity;
@@ -17,15 +18,21 @@ namespace Zayn.ExcelAddin;
 /// 1. Excel starts (or the user opens the .xll).
 /// 2. Excel-DNA loads our DLL into Excel's process and calls <see cref="AutoOpen"/>.
 /// 3. Our functions, ribbon and event handlers are live for the whole Excel session.
-/// 4. Excel closes (or the add-in is removed) and Excel-DNA calls <see cref="AutoClose"/>.
+/// 4. Excel closes: the ribbon's OnBeginShutdown calls <see cref="Shutdown"/>. Excel-DNA does NOT
+///    call AutoClose when Excel exits, only when the add-in is removed (Excel-DNA docs,
+///    "Detecting Excel Shutdown and AutoClose"), so AutoClose alone would miss every normal exit.
 ///
 /// Rule: keep AutoOpen fast and never let it throw. Excel waits for it, and an
 /// exception here can stop the whole add-in from loading.
 /// </remarks>
 public sealed class AddIn : IExcelAddIn
 {
+    /// <summary>1 once Zayn has shut down for this load, so the two shutdown paths never run twice.</summary>
+    private static int _stopped;
+
     public void AutoOpen()
     {
+        Interlocked.Exchange(ref _stopped, 0);
         try
         {
             Log.DeleteOldFiles();
@@ -50,9 +57,26 @@ public sealed class AddIn : IExcelAddIn
         }
     }
 
+    /// <summary>Only when the add-in is removed or reloaded (not when Excel exits; see the remarks).</summary>
     public void AutoClose()
     {
-        Log.Info("Zayn stopping");
+        Shutdown("add-in unloaded");
+        AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+    }
+
+    /// <summary>
+    /// Finishes every open session, writes its report, and gives the report a few seconds to
+    /// reach the owner's dashboard. Called when Excel exits (ribbon OnBeginShutdown) and when the
+    /// add-in is removed (AutoClose). Runs once, never throws.
+    /// </summary>
+    internal static void Shutdown(string why)
+    {
+        if (Interlocked.Exchange(ref _stopped, 1) == 1)
+        {
+            return;
+        }
+
+        Log.Info($"Zayn stopping ({why})");
         try
         {
             ActivityTracker.FinishAll();
@@ -71,10 +95,12 @@ public sealed class AddIn : IExcelAddIn
             Log.Error("Stopping the watcher failed", ex);
         }
 
-        Journal.Stop();   // after FinishAll, so every session-end is already written
         Sync.Stop();
+        Journal.Stop();   // after FinishAll, so every session-end is already written
 
-        AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+        // Last chance to deliver today's reports. Capped: Excel must still close quickly. Whatever
+        // doesn't make it (no internet) stays in the journal and goes 15 s after Excel next opens.
+        Sync.Flush(TimeSpan.FromSeconds(4));
     }
 
     private static void StartWatcher()
