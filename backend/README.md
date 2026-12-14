@@ -41,6 +41,8 @@ python -m pytest -q
 
 ## Sync and the owner's dashboard
 
+Putting it online (Supabase + Render + Netlify): see `docs/deploy.md`.
+
 The same backend receives the PCs' journals and serves the dashboard (see `dashboard/README.md`).
 
 - `OWNER_PIN`: the first 4-digit dashboard PIN. The owner chooses their own inside the dashboard;

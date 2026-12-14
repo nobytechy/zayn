@@ -48,10 +48,18 @@ def journal_key(b64: str) -> bytes:
 
 
 def secret_key() -> bytes:
-    """Signs owner sessions. From ZAYN_SECRET_KEY, or (development) a file next to the database."""
+    """Signs owner sessions. From ZAYN_SECRET_KEY, or (development) a file next to the database.
+
+    In the cloud the file would be lost at every restart (Render's disk isn't kept), signing the
+    owner out each time, so there the key must come from the environment: we refuse to guess."""
     value = os.environ.get("ZAYN_SECRET_KEY")
     if value:
+        if len(value) < 32:
+            raise RuntimeError("ZAYN_SECRET_KEY is too short: use at least 32 random characters.")
         return value.encode()
+    from .db import is_cloud
+    if is_cloud():
+        raise RuntimeError("ZAYN_SECRET_KEY must be set when using a cloud database.")
     path = Path(os.environ.get("ZAYN_SECRET_FILE", ".zayn_secret"))
     if not path.exists():
         path.write_text(secrets.token_hex(32))

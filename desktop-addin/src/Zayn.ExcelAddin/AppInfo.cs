@@ -30,5 +30,14 @@ public static class AppInfo
     /// backend on this PC, for development.
     /// </summary>
     public static string CloudUrl =>
-        (Environment.GetEnvironmentVariable("ZAYN_CLOUD_URL") is { Length: > 0 } url ? url : BrainUrl).TrimEnd('/');
+        (Environment.GetEnvironmentVariable("ZAYN_CLOUD_URL") is { Length: > 0 } url ? url : BrainUrl).Trim().TrimEnd('/');
+
+    /// <summary>
+    /// Records (salaries included) only travel encrypted: https, or plain http to this PC itself
+    /// (development). Anything else is refused, so a typo or a tampered setting can't send them
+    /// in the clear.
+    /// </summary>
+    public static bool CloudUrlIsSafe(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback));
 }

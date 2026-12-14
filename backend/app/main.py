@@ -24,13 +24,15 @@ from contextlib import asynccontextmanager
 import httpx
 import os
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import account, mailer, owner, sync
+from sqlalchemy.orm import Session
+
+from . import account, mailer, owner, security, sync
 from .brain import FakePlanner, GeminiPlanner
-from .db import Database
+from .db import Database, is_cloud
 from .config import Settings
 from .schemas import BrainAnswer, BrainRequest
 
@@ -41,6 +43,7 @@ log = logging.getLogger("zayn")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = Settings()
+    security.secret_key()   # fail at start, not at the owner's first sign-in, if the cloud key is missing
     app.state.http = httpx.AsyncClient()
     app.state.db = Database()
     app.state.db.create_all()
@@ -95,7 +98,14 @@ async def health():
     return {"ok": True, "brain": type(app.state.planner).__name__}
 
 
-@app.post("/v1/brain", response_model=BrainAnswer)
+def brain_caller(authorization: str = Header(default=""), s: Session = Depends(sync.db)) -> None:
+    """On the internet, only connected PCs may use the brain: it spends the Gemini quota (and
+    later money). On a PC's own backend (SQLite, localhost) the add-in calls it without a token."""
+    if is_cloud():
+        sync.device_of(authorization, s)
+
+
+@app.post("/v1/brain", response_model=BrainAnswer, dependencies=[Depends(brain_caller)])
 async def brain(request: BrainRequest) -> BrainAnswer:
     # Privacy rule: log the shape of the request, never the question or the sheet's contents.
     log.info("brain request: %d columns, %d history turns", len(request.sheet.columns), len(request.history))

@@ -1,4 +1,5 @@
 // Small building blocks shared by every page.
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -52,9 +53,29 @@ export function Stat({ icon, label, value, sub, tone = "" }: { icon: IconName; l
   );
 }
 
-export const Loading = () => (
-  <div className="state"><span className="spinner" aria-hidden="true" /> Loading…</div>
-);
+/** True once `ms` have passed: for "this is taking a while" messages. */
+export function useSlow(active: boolean, ms = 4000): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!active) return;
+    const timer = setTimeout(() => setSlow(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return slow;
+}
+
+/** The free cloud server sleeps after 15 quiet minutes and takes about a minute to wake: say so. */
+export const WAKING = "Waking up the server. The first visit after a quiet spell can take up to a minute.";
+
+export function Loading() {
+  const slow = useSlow(true);
+  return (
+    <div className="state" role="status">
+      <span className="spinner" aria-hidden="true" /> {slow ? WAKING : "Loading…"}
+    </div>
+  );
+}
 export const Empty = ({ text, icon = "check" }: { text: string; icon?: IconName }) => (
   <div className="state"><Icon name={icon} size={28} /> {text}</div>
 );

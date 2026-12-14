@@ -17,7 +17,13 @@ KEY = b"k" * 32
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'zayn.db'}")
+    # ZAYN_TEST_DATABASE_URL=postgresql://… runs every test against PostgreSQL (as in the cloud).
+    cloud = os.environ.get("ZAYN_TEST_DATABASE_URL")
+    if cloud:
+        from app.db import Base, Database
+        Base.metadata.drop_all(Database(cloud).engine)   # each test starts empty
+        monkeypatch.setenv("ZAYN_SECRET_KEY", "test-" + "k" * 40)
+    monkeypatch.setenv("DATABASE_URL", cloud or f"sqlite:///{tmp_path / 'zayn.db'}")
     monkeypatch.setenv("ZAYN_SECRET_FILE", str(tmp_path / "secret"))
     monkeypatch.setenv("OWNER_PASSWORD", "owner-pass")
     monkeypatch.setenv("ZAYN_FAKE_BRAIN", "1")
@@ -214,3 +220,15 @@ def test_all_alerts_can_be_marked_seen_at_once(client):
     assert client.get("/v1/owner/events?unseen=true", headers=o).json()
     assert client.post("/v1/owner/events/seen", headers=o).json() == {"ok": True}
     assert client.get("/v1/owner/events?unseen=true", headers=o).json() == []
+
+
+def test_on_the_internet_only_connected_pcs_may_use_the_brain(client, monkeypatch):
+    import app.main as main
+    from tests.test_brain import SHEET
+    question = {"question": "total sales", "sheet": SHEET}
+    monkeypatch.setattr(main, "is_cloud", lambda: True)
+    assert client.post("/v1/brain", json=question).status_code == 401
+    pc = pair(client)
+    assert client.post("/v1/brain", json=question, headers=pc).status_code == 200
+    monkeypatch.setattr(main, "is_cloud", lambda: False)   # a PC's own backend: no token needed
+    assert client.post("/v1/brain", json=question).status_code == 200

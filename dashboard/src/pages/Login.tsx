@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { PinInput } from "../components/PinInput";
 import { PoweredBy } from "../components/PoweredBy";
+import { useSlow, WAKING } from "../components/ui";
 
 /** onDone(true) = signed in with the server's first PIN: time to choose their own. */
 export default function Login({ onDone }: { onDone: (mustSetPin: boolean) => void }) {
@@ -10,6 +11,7 @@ export default function Login({ onDone }: { onDone: (mustSetPin: boolean) => voi
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(false);
+  const slow = useSlow(busy, 3000);
 
   const submit = async (value: string) => {
     setBusy(true);
@@ -46,7 +48,7 @@ export default function Login({ onDone }: { onDone: (mustSetPin: boolean) => voi
           <p className="muted">Owner's dashboard</p>
           <PinInput label="PIN" value={pin} onChange={setPin} onComplete={submit} autoFocus disabled={busy} error={shake} />
           <p className={`login-status ${error ? "error" : "muted"}`} role="status">
-            {busy ? "Checking…" : error || "Signs you in at the 4th digit."}
+            {busy ? (slow ? WAKING : "Checking…") : error || "Signs you in at the 4th digit."}
           </p>
         </div>
         <PoweredBy />

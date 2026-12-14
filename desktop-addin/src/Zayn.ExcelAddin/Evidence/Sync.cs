@@ -33,7 +33,8 @@ internal static class Sync
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(2);
     private static readonly byte[] Entropy = { 0x5A, 0x61, 0x79, 0x6E, 0x2E, 0x44, 0x31 };   // "Zayn.D1"
     private static readonly JavaScriptSerializer Json = new() { MaxJsonLength = int.MaxValue };
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    // 90 s: a free cloud server that's been idle takes about a minute to wake up.
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(90) };
     private static Timer? _timer;
     private static int _running;
 
@@ -102,6 +103,12 @@ internal static class Sync
             return "Zayn's records aren't running on this PC, so it can't be connected. Check the logs.";
         }
 
+        if (!AppInfo.CloudUrlIsSafe(AppInfo.CloudUrl))
+        {
+            Log.Warn("Sync: refused to pair with a server that isn't https");
+            return "The dashboard address must start with https://. Ask whoever set up Zayn to check ZAYN_CLOUD_URL.";
+        }
+
         try
         {
             var body = Json.Serialize(new Dictionary<string, object>
@@ -131,7 +138,8 @@ internal static class Sync
         catch (Exception ex)
         {
             Log.Warn("Sync: pairing failed", ex);
-            return "Couldn't reach the owner's dashboard. Check the internet connection and try again.";
+            return "Couldn't reach the owner's dashboard. Check the internet connection and try again "
+                + "(the first try after a quiet hour can take up to a minute).";
         }
     }
 
@@ -221,6 +229,11 @@ internal static class Sync
 
     private static HttpResponseMessage Post(string path, string json, string? token)
     {
+        if (!AppInfo.CloudUrlIsSafe(AppInfo.CloudUrl))
+        {
+            throw new InvalidOperationException("The dashboard address isn't https; records are not sent.");
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Post, AppInfo.CloudUrl + path)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),

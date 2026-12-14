@@ -1,0 +1,41 @@
+# Render Blueprint: the Zayn backend (sync + owner API + AI brain) as one web service.
+# Render → New → Blueprint → pick this repo. It asks for every "sync: false" value once.
+# Spec: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: zayn-api
+    runtime: python
+    plan: free                 # sleeps after 15 idle minutes, ~1 minute to wake (fine while testing)
+    region: frankfurt          # closest Render region to Zimbabwe; can't be changed later
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    autoDeployTrigger: commit  # every push to main deploys
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"          # the version the tests run on
+      - key: ZAYN_SECRET_KEY   # signs owner sessions; generated once, kept across deploys
+        generateValue: true
+      - key: DATABASE_URL      # Supabase → Connect → "Session pooler" string (IPv4)
+        sync: false
+      - key: OWNER_PIN         # first dashboard PIN; you choose your own at first sign-in
+        sync: false
+      - key: DASHBOARD_ORIGINS # the Netlify address, e.g. https://zayn-owner.netlify.app
+        sync: false
+      - key: DASHBOARD_URL     # same address: "Open the full report" links in emails
+        sync: false
+      - key: OWNER_TIMEZONE
+        value: Africa/Harare
+      - key: GEMINI_API_KEY    # optional now: the add-in still uses its PC's own brain
+        sync: false
+      - key: SMTP_HOST         # optional: alert emails (see backend/README.md)
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false

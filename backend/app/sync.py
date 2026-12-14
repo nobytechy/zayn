@@ -202,7 +202,10 @@ def parse_time(value) -> datetime:
 
 
 def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    """Always UTC. SQLite gives times without a zone (stored as UTC); PostgreSQL gives them in the
+    database session's zone, which a pooler may set to anything. The dashboard and emails convert
+    to the owner's local time themselves."""
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def new_pairing_code(s: Session, branch: str = "", hours: int = 24) -> PairingCode:
