@@ -37,7 +37,7 @@ export default function Login({ onDone }: { onDone: (mustSetPin: boolean) => voi
           <li><Icon name="check" size={18} /> Every edit with its time</li>
           <li><Icon name="check" size={18} /> All your PCs in one place</li>
         </ul>
-        <PoweredBy className="on-dark" />
+
       </aside>
       <div className="login-side">
         <div className="login-form">
