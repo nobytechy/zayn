@@ -12,6 +12,20 @@ Three free accounts, about 30 minutes, in this order (each step needs the addres
 > minutes and takes about a minute to wake; the dashboard says so while it waits. Before real
 > salaries: a paid Render plan (no sleep) and Supabase's daily backups (Pro).
 
+## How we publish: the `release` branch
+
+Every production deploy uses free-plan allowance (Netlify: 15 of 300 monthly credits; Render: build
+minutes). So:
+
+- **`main`**: everyday work. Push as often as you like. **Nothing deploys.**
+- **`release`**: what's live. Render and Netlify watch only this branch.
+
+Test on localhost first, then publish everything at once:
+```
+git push origin main:release
+```
+Extra safety: Render rebuilds only when `backend/` changed, Netlify only when `dashboard/` changed.
+
 ---
 
 ## 1. Supabase: the database
@@ -33,7 +47,7 @@ You don't create any tables: the backend creates them on its first start.
 ## 2. Render: the backend
 
 1. Sign up at **render.com** (use GitHub) and allow access to the `nobytechy/zayn` repository.
-2. **New → Blueprint** → choose `nobytechy/zayn`. Render reads `render.yaml` and asks for these values:
+2. **New → Blueprint** → choose `nobytechy/zayn`, branch **`release`**. Render reads `render.yaml` and asks for these values:
 
    | Key | Value |
    |---|---|
@@ -53,9 +67,11 @@ You don't create any tables: the backend creates them on its first start.
 1. Sign up at **netlify.com** (use GitHub). **Add new project → Import an existing project → GitHub →
    nobytechy/zayn**. Netlify reads `netlify.toml`: base `dashboard`, command `npm ci && npm run build`,
    publish `dist`. Don't change them.
+   **Branch to deploy: `release`** (not main).
 2. Before deploying, under **Environment variables** add:
    - `VITE_API_URL` = your Render address, e.g. `https://zayn-api.onrender.com` (no `/` at the end)
-3. **Deploy**. Then **Project configuration → Change project name** → e.g. `zayn-owner`, so the address
+3. **Deploy**. Check **Project configuration → Build & deploy → Branches and deploy contexts**:
+   Production branch = `release`. Then **Project configuration → Change project name** → e.g. `zayn-owner`, so the address
    is `https://zayn-owner.netlify.app`.
 
 ## 4. Connect them

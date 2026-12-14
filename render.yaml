@@ -8,10 +8,14 @@ services:
     plan: free                 # sleeps after 15 idle minutes, ~1 minute to wake (fine while testing)
     region: frankfurt          # closest Render region to Zimbabwe; can't be changed later
     rootDir: backend
+    branch: release            # only "git push origin main:release" deploys; everyday pushes to main don't
+    buildFilter:               # …and only when the backend itself changed
+      paths:
+        - backend/**
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /health
-    autoDeployTrigger: commit  # every push to main deploys
+    autoDeployTrigger: commit  # a push to release deploys
     envVars:
       - key: PYTHON_VERSION
         value: "3.13"          # the version the tests run on

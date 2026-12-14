@@ -1,9 +1,14 @@
 # Netlify: the owner's dashboard (a static site, always on, free).
 # Netlify → Add new project → Import from GitHub → this repo. Settings come from here.
+# Credits: on the free plan every production deploy costs 15 of 300 monthly credits (about 20 a
+# month). So production is the "release" branch (set in Netlify → Project configuration → Build &
+# deploy → Branches → Production branch = release); we publish with: git push origin main:release
 [build]
   base = "dashboard"
   command = "npm ci && npm run build"
   publish = "dist"
+  # Skip the build when nothing under dashboard/ changed (exit 0 = skip). A skipped build uses no credits.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ."
 
 [build.environment]
   NODE_VERSION = "22"
