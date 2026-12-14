@@ -16,6 +16,11 @@ export const PIN_LENGTH = 4;
 
 export function PinInput({ value, onChange, onComplete, autoFocus, disabled, error, label }: Props) {
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
+  // The latest PIN, even between a keystroke and React's next render: focus moves synchronously,
+  // so handlers must never decide from a stale copy (that's what once looped the focus forever).
+  const current = useRef(value);
+  current.current = value;
+  const next = () => boxes.current[Math.min(current.current.length, PIN_LENGTH - 1)];
 
   // After a wrong PIN the parent clears the value: put the cursor back in the first box.
   useEffect(() => {
@@ -24,8 +29,9 @@ export function PinInput({ value, onChange, onComplete, autoFocus, disabled, err
 
   const set = (digits: string) => {
     const pin = digits.replace(/\D/g, "").slice(0, PIN_LENGTH);
+    current.current = pin;
     onChange(pin);
-    boxes.current[Math.min(pin.length, PIN_LENGTH - 1)]?.focus();
+    next()?.focus();
     if (pin.length === PIN_LENGTH) onComplete?.(pin);
   };
 
@@ -45,25 +51,32 @@ export function PinInput({ value, onChange, onComplete, autoFocus, disabled, err
           disabled={disabled}
           className={value[i] ? "filled" : ""}
           value={value[i] ?? ""}
-          onFocus={(e) => {
-            // Always type into the first empty box: no gaps in the PIN.
-            if (i > value.length) boxes.current[value.length]?.focus();
-            e.target.select();
+          onMouseDown={(e) => {
+            // A tap on a later box goes to the first empty one: no gaps in the PIN.
+            // Decided here, before the box takes focus; never inside onFocus.
+            if (i > current.current.length) {
+              e.preventDefault();
+              next()?.focus();
+            }
           }}
+          onFocus={(e) => e.target.select()}
           onChange={(e) => {
             const typed = e.target.value.replace(/\D/g, "");
             if (!typed) return;
-            set(value.slice(0, i) + typed + value.slice(i + typed.length));
+            const pin = current.current;
+            set(pin.slice(0, i) + typed + pin.slice(i + typed.length));
           }}
           onKeyDown={(e) => {
             if (e.key === "Backspace") {
               e.preventDefault();
-              const at = value[i] ? i : i - 1;
+              const pin = current.current;
+              const at = pin[i] ? i : i - 1;
               if (at < 0) return;
-              onChange(value.slice(0, at));
+              current.current = pin.slice(0, at);
+              onChange(current.current);
               boxes.current[at]?.focus();
             } else if (e.key === "ArrowLeft") boxes.current[i - 1]?.focus();
-            else if (e.key === "ArrowRight") boxes.current[i + 1]?.focus();
+            else if (e.key === "ArrowRight" && i < current.current.length) boxes.current[i + 1]?.focus();
           }}
           onPaste={(e) => {
             e.preventDefault();
