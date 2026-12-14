@@ -1,21 +1,26 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
+import { PinInput } from "../components/PinInput";
+import { PoweredBy } from "../components/PoweredBy";
 
-export default function Login({ onDone }: { onDone: () => void }) {
-  const [password, setPassword] = useState("");
+/** onDone(true) = signed in with the server's first PIN: time to choose their own. */
+export default function Login({ onDone }: { onDone: (mustSetPin: boolean) => void }) {
+  const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [shake, setShake] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (value: string) => {
     setBusy(true);
     setError("");
     try {
-      await api.login(password);
-      onDone();
+      onDone(await api.login(value));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't sign in.");
+      setPin("");
+      setShake(true);
+      setTimeout(() => setShake(false), 450);
     } finally {
       setBusy(false);
     }
@@ -32,17 +37,20 @@ export default function Login({ onDone }: { onDone: () => void }) {
           <li><Icon name="check" size={18} /> Every edit with its time</li>
           <li><Icon name="check" size={18} /> All your PCs in one place</li>
         </ul>
+        <PoweredBy className="on-dark" />
       </aside>
-      <form className="login-form" onSubmit={submit}>
-        <img src="/zayn.svg" alt="" className="only-small login-logo" />
-        <h2>Sign in</h2>
-        <p className="muted">Owner's dashboard</p>
-        <label htmlFor="password">Password</label>
-        <input id="password" type="password" autoFocus autoComplete="current-password" value={password}
-          onChange={(e) => setPassword(e.target.value)} />
-        {error && <p className="error">{error}</p>}
-        <button className="primary big" disabled={busy || !password}>{busy ? "Signing in…" : "Sign in"}</button>
-      </form>
+      <div className="login-side">
+        <div className="login-form">
+          <img src="/zayn.svg" alt="" className="only-small login-logo" />
+          <h2>Enter your PIN</h2>
+          <p className="muted">Owner's dashboard</p>
+          <PinInput label="PIN" value={pin} onChange={setPin} onComplete={submit} autoFocus disabled={busy} error={shake} />
+          <p className={`login-status ${error ? "error" : "muted"}`} role="status">
+            {busy ? "Checking…" : error || "Signs you in at the 4th digit."}
+          </p>
+        </div>
+        <PoweredBy />
+      </div>
     </div>
   );
 }

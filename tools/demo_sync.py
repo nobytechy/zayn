@@ -3,8 +3,8 @@
 It does exactly what a real PC does: asks for a pairing code (as the owner), pairs three PCs,
 writes signed journal entries the way the add-in signs them, and syncs them. FICTIONAL data only.
 
-Run with the backend running (OWNER_PASSWORD set):
-    python tools/demo_sync.py --password YOUR_OWNER_PASSWORD
+Run with the backend running (OWNER_PIN set):
+    python tools/demo_sync.py --password YOUR_PIN
 """
 from __future__ import annotations
 

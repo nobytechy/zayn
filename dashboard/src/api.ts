@@ -39,6 +39,9 @@ export interface Workbook {
   sessions: number; alerts: number; reviews: number; last: string;
 }
 
+export interface Settings { email: string; email_alerts: boolean; email_reviews: boolean; mail_ready: boolean; pin_set: boolean }
+export interface OutboxItem { id: number; at: string; to: string; subject: string; status: "pending" | "sent" | "failed"; attempts: number; error: string }
+
 export class LoggedOut extends Error {}
 
 export const auth = {
@@ -52,7 +55,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.get() ?? ""}`, ...(init.headers ?? {}) },
   });
-  if (response.status === 401) {
+  if (response.status === 401 && !path.endsWith("/login")) {
     auth.clear();
     throw new LoggedOut();
   }
@@ -64,10 +67,21 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  login: async (password: string) => {
-    const { token } = await call<{ token: string }>("/v1/owner/login", { method: "POST", body: JSON.stringify({ password }) });
+  /** Signs in; true when the owner still uses the first PIN from the server and should choose their own. */
+  login: async (pin: string) => {
+    const { token, must_set_pin } = await call<{ token: string; must_set_pin: boolean }>("/v1/owner/login", { method: "POST", body: JSON.stringify({ pin }) });
     auth.set(token);
+    return must_set_pin;
   },
+  changePin: async (current: string, pin: string) => {
+    const { token } = await call<{ token: string }>("/v1/owner/pin", { method: "POST", body: JSON.stringify({ current, new: pin }) });
+    auth.set(token);   // this browser stays signed in; every other one is signed out
+  },
+  settings: () => call<Settings>("/v1/owner/settings"),
+  changeSettings: (change: Partial<Pick<Settings, "email" | "email_alerts" | "email_reviews">>) =>
+    call<Settings>("/v1/owner/settings", { method: "PATCH", body: JSON.stringify(change) }),
+  testEmail: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-email", { method: "POST" }),
+  outbox: () => call<OutboxItem[]>("/v1/owner/outbox"),
   overview: () => call<Overview>("/v1/owner/overview"),
   events: (unseen = false) => call<Event[]>(`/v1/owner/events?days=90${unseen ? "&unseen=true" : ""}`),
   seen: (id: number) => call(`/v1/owner/events/${id}/seen`, { method: "POST" }),

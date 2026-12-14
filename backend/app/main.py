@@ -12,10 +12,12 @@ Run (Windows):
     uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 It also receives the PCs' journals (/v1/sync) and serves the owner's dashboard (/v1/owner/...).
-OWNER_PASSWORD sets the dashboard password; DATABASE_URL the database (default: zayn.db here).
+OWNER_PIN sets the first dashboard PIN (the owner changes it inside); DATABASE_URL the database
+(default: zayn.db here); SMTP_* and DASHBOARD_URL the alert emails (see mailer.py).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -26,7 +28,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import owner, sync
+from . import account, mailer, owner, sync
 from .brain import FakePlanner, GeminiPlanner
 from .db import Database
 from .config import Settings
@@ -48,13 +50,27 @@ async def lifespan(app: FastAPI):
     else:
         app.state.planner = GeminiPlanner(settings, app.state.http)
         log.info("Using Gemini model %s", settings.gemini_model)
+    outbox = asyncio.create_task(_send_outbox_forever(app))
     yield
+    outbox.cancel()
     await app.state.http.aclose()
+
+
+async def _send_outbox_forever(app: FastAPI) -> None:
+    """Retries emails that couldn't go yet (no internet, mail server down). Every minute."""
+    while True:
+        try:
+            await asyncio.to_thread(mailer.deliver_pending, app.state.db)
+        except Exception:
+            log.exception("outbox round failed")
+        await asyncio.sleep(60)
 
 
 app = FastAPI(title="Zayn backend", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(sync.router)
 app.include_router(owner.router)
+app.include_router(account.router)
+app.include_router(mailer.router)
 
 # The owner's dashboard runs on another address (Vite on :5173 while developing, Netlify later).
 app.add_middleware(

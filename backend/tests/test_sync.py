@@ -65,7 +65,7 @@ def a_session(j: Journal, level="Alert", workbook="Salaries.xlsx", session="s1")
           user="clerk", machine="MSASA-TILL")
     j.add(type="edit", session=session, sheet="Salaries", cell="B5", **{"from": "480", "to": "900"})
     j.add(type="session-end", session=session, level=level, findings=1, newEntries=3, saveStatus="saved",
-          report="Gross for \"Nyasha Phiri\": 480 → 900 (+88%)", workbookId="wb_" + "a" * 32)
+          report="1 thing to note:\n  ⚠ Gross for \"Nyasha Phiri\": 480 → 900  (+88%)", workbookId="wb_" + "a" * 32)
 
 
 def test_a_paired_pc_syncs_and_the_owner_sees_it(client):

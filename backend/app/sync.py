@@ -14,7 +14,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -96,7 +96,8 @@ class SyncAnswer(BaseModel):
 
 
 @router.post("/v1/sync", response_model=SyncAnswer)
-def sync(body: SyncRequest, device: Device = Depends(device_of), s: Session = Depends(db)) -> SyncAnswer:
+def sync(body: SyncRequest, request: Request, background: BackgroundTasks, device: Device = Depends(device_of),
+         s: Session = Depends(db)) -> SyncAnswer:
     device.last_seen = now()                    # every sync is also a heartbeat
     device.version = body.version or device.version
     device.user = body.user or device.user
@@ -138,6 +139,9 @@ def sync(body: SyncRequest, device: Device = Depends(device_of), s: Session = De
         _apply(s, device, fields)
         device.head_seq, device.head_hash = entry.seq, entry.hash
 
+    from . import mailer
+    if mailer.queue_for_events(s, s.info.pop("new_events", [])):
+        background.add_task(mailer.deliver_pending, request.app.state.db)   # after the PC has its answer
     s.commit()
     if problem:
         log.warning("sync from %s stopped: %s", device.id, problem)
@@ -174,8 +178,10 @@ def _apply(s: Session, device: Device, f: dict) -> None:
 
 def _event(s: Session, device: Device, level: str, kind: str, title: str, detail: str = "",
            session_id: str | None = None, at: datetime | None = None) -> None:
-    s.add(Event(device_id=device.id, at=at or now(), level=level, kind=kind, title=title[:300], detail=detail,
-                session_id=session_id))
+    e = Event(device_id=device.id, at=at or now(), level=level, kind=kind, title=title[:300], detail=detail,
+              session_id=session_id)
+    s.add(e)
+    s.info.setdefault("new_events", []).append(e)   # emailed by the sync, in the same transaction
 
 
 def _pc(device: Device) -> str:

@@ -5,6 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { ago, api } from "../api";
 import type { Event } from "../api";
 import { Icon } from "../components/Icon";
+import { PoweredBy } from "../components/PoweredBy";
 import { Badge } from "../components/ui";
 import { useAuth, useData } from "../lib/data";
 import { nav, titleFor } from "./nav";
@@ -66,7 +67,10 @@ function Sidebar({ alerts, onClose }: { alerts: number; onClose: () => void }) {
           </div>
         ))}
       </nav>
-      <p className="sidebar-foot">Zayn for Excel</p>
+      <div className="sidebar-foot">
+        <span>Zayn for Excel</span>
+        <PoweredBy className="on-dark" />
+      </div>
     </aside>
   );
 }
@@ -81,10 +85,10 @@ function Topbar({ title, onMenu }: { title: string; onMenu: () => void }) {
       <p className="topbar-title">{title}</p>
       <div className="topbar-right">
         <Notifications />
-        <span className="owner" title="Signed in as the owner">
+        <NavLink to="/settings" className="owner" title="Settings">
           <span className="avatar"><Icon name="user" size={18} /></span>
           <span className="only-wide">Owner</span>
-        </span>
+        </NavLink>
         <button className="ghost signout" onClick={signOut}>
           <Icon name="out" size={18} /> <span className="only-wide">Sign out</span>
         </button>

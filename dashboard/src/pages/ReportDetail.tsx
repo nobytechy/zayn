@@ -61,7 +61,7 @@ function Report({ r }: { r: Detail }) {
           tone={/without|not saved/i.test(r.save_status) ? "warn" : ""} />
       </dl>
 
-      {r.recovered && (
+      {r.recovered && !r.items.some((f) => f.text.startsWith("Excel closed without Zayn")) && (
         <p className="callout warn">
           <Icon name="alert" size={18} />
           Excel closed without Zayn (crash, power cut, or forced closed in Task Manager). Zayn rebuilt this report from its signed records.

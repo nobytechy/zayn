@@ -5,14 +5,14 @@ button ("2 alerts need you" / "All clear"); everything else is behind **Menu**.
 
 ## Run on your PC
 
-1. Start the backend with an owner password (in `backend/`, with the venv active):
+1. Start the backend with a first PIN (in `backend/`, with the venv active). You choose your own at first sign-in:
    ```
-   $env:OWNER_PASSWORD = "choose-a-strong-password"
+   $env:OWNER_PIN = "4821"
    uvicorn app.main:app --host 127.0.0.1 --port 8765
    ```
 2. Optional: fill it with a realistic, FICTIONAL week (second terminal, in the repo folder):
    ```
-   python tools/demo_sync.py --password choose-a-strong-password
+   python tools/demo_sync.py --password 4821
    ```
 3. Start the dashboard (third terminal, in `dashboard/`):
    ```

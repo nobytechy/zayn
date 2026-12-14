@@ -95,3 +95,29 @@ class Event(Base):
     session_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     seen: Mapped[bool] = mapped_column(Boolean, default=False)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Setting(Base):
+    """The owner's settings, one row per key: the PIN's hash, sign-in lockout, email choices."""
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Outbox(Base):
+    """Messages to send (email now, WhatsApp later). Written in the same transaction as the alert
+    they're about, so a crash or a mail server that's down never loses one: it's retried."""
+    __tablename__ = "outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    channel: Mapped[str] = mapped_column(String(20), default="email")
+    to: Mapped[str] = mapped_column(String(300))
+    subject: Mapped[str] = mapped_column(String(300))
+    html: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)   # pending / sent / failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_try: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_error: Mapped[str] = mapped_column(String(500), default="")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    event_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
