@@ -486,3 +486,7 @@ select { width: auto; cursor: pointer; }
   .card, .report-hero, .fact { box-shadow: none; break-inside: avoid; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ── staff notice ── */
+.told { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); font-weight: 600; }
+.not-told { color: var(--review); font-weight: 600; }

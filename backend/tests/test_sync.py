@@ -236,3 +236,17 @@ def test_on_the_internet_only_connected_pcs_may_use_the_brain(client, monkeypatc
     assert client.post("/v1/brain", json=question, headers=pc).status_code == 200
     monkeypatch.setattr(main, "is_cloud", lambda: False)   # a PC's own backend: no token needed
     assert client.post("/v1/brain", json=question).status_code == 200
+
+
+def test_the_dashboard_shows_which_staff_were_told(client):
+    pc = pair(client)
+    j = Journal()
+    j.add(type="notice-acknowledged", user="rudo", machine="MSASA-TILL", version=1)
+    j.add(type="notice-acknowledged", user="rudo", machine="MSASA-TILL", version=1)   # twice: counted once
+    a_session(j)
+    client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.26.0", "entries": j.lines}, headers=pc)
+    o = owner(client)
+    told = client.get("/v1/owner/devices", headers=o).json()[0]["staff_told"]
+    assert [t["user"] for t in told] == ["rudo"] and told[0]["version"] == 1
+    report = client.get("/v1/owner/sessions/s1", headers=o).json()
+    assert report["staff_told"] is None   # the session's user ("user") hasn't been told

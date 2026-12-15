@@ -121,3 +121,15 @@ class Outbox(Base):
     last_error: Mapped[str] = mapped_column(String(500), default="")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     event_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class StaffNotice(Base):
+    """A Windows user on a PC clicked "I understand" on Zayn's notice that it records changes.
+    Proof that staff were told, for each wording (version) of the notice."""
+    __tablename__ = "staff_notices"
+    __table_args__ = (UniqueConstraint("device_id", "user", "version"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(String(40), index=True)
+    user: Mapped[str] = mapped_column(String(120))
+    version: Mapped[int] = mapped_column(Integer)
+    acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

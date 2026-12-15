@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import security
-from .models import Device, Event, JournalEntry, PairingCode, WorkSession, now
+from .models import Device, Event, JournalEntry, PairingCode, StaffNotice, WorkSession, now
 
 log = logging.getLogger("zayn.sync")
 router = APIRouter()
@@ -151,7 +151,14 @@ def sync(body: SyncRequest, request: Request, background: BackgroundTasks, devic
 def _apply(s: Session, device: Device, f: dict) -> None:
     """Turns journal entries into what the dashboard shows."""
     kind, session_id, at = f.get("type"), f.get("session"), parse_time(f.get("at"))
-    if kind == "session-start" and session_id:
+    if kind == "notice-acknowledged":
+        user, version = str(f.get("user", ""))[:120], int(f.get("version", 0) or 0)
+        exists = s.scalar(select(StaffNotice).where(StaffNotice.device_id == device.id, StaffNotice.user == user,
+                                                  StaffNotice.version == version))
+        if not exists:
+            s.add(StaffNotice(device_id=device.id, user=user, version=version, acknowledged_at=at))
+            s.flush()   # a resend in the same batch finds it
+    elif kind == "session-start" and session_id:
         s.merge(WorkSession(id=session_id, device_id=device.id, workbook=str(f.get("workbook", ""))[:260],
                             workbook_id=str(f.get("workbookId", "")), path=str(f.get("path", ""))[:500],
                             user=str(f.get("user", "")), machine=str(f.get("machine", "")), opened_at=at))

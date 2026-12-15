@@ -80,7 +80,9 @@ def main() -> None:
 
     msasa, cbd, avondale = Pc("MSASA-TILL", "rudo"), Pc("CBD-OFFICE", "tendai"), Pc("AVONDALE-BAR", "chipo")
     for pc in (msasa, cbd, avondale):
-        pc.write(day(6, 7), type="zayn-start", version="0.25.0")
+        pc.write(day(6, 7), type="zayn-start", version="0.26.0")
+        if pc is not avondale:   # Avondale's clerk hasn't clicked "I understand" yet: the dashboard shows it
+            pc.write(day(6, 7), type="notice-acknowledged", user=pc.user, machine=pc.name, version=1)
 
     for n in range(6, -1, -1):
         msasa.session(day(n, 8), "Msasa daily sales.xlsx", sales, "Info", 0, 18 + n,

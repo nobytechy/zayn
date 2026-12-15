@@ -28,11 +28,12 @@ export interface TimelineItem {
 }
 export interface ReportDetail extends Session {
   report: string; path: string; machine: string; items: Finding[]; items_more: number; notes: string[];
-  timeline: TimelineItem[]; timeline_more: boolean;
+  timeline: TimelineItem[]; timeline_more: boolean; staff_told: Told | null;
 }
+export interface Told { user: string; at: string; version: number }
 export interface Device {
   id: string; name: string; branch: string; machine: string; user: string; version: string;
-  active: boolean; online: boolean; last_seen: string | null; records: number;
+  active: boolean; online: boolean; last_seen: string | null; records: number; staff_told: Told[];
 }
 export interface Workbook {
   workbook_id: string; name: string; other_names: string[]; pcs: string[];

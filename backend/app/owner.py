@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .account import owner
-from .models import Device, Event, JournalEntry, WorkSession, now
+from .models import Device, Event, JournalEntry, StaffNotice, WorkSession, now
 from .reports import TIMELINE_MAX, parse_report, timeline
 from .sync import _aware, db, new_pairing_code
 
@@ -115,14 +115,26 @@ def session(session_id: str, s: Session = Depends(db)):
     devices = {d.id: d for d in s.scalars(select(Device)).all()}
     entries = s.scalars(select(JournalEntry).where(JournalEntry.session == session_id, JournalEntry.device_id == w.device_id)
                         .order_by(JournalEntry.epoch, JournalEntry.seq).limit(TIMELINE_MAX + 1)).all()
+    told = next((t for t in _told(s).get(w.device_id, []) if t["user"] == w.user), None)
     return {**_session_view(w, devices), "report": w.report, "path": w.path, "machine": w.machine,
             **parse_report(w.report), "timeline": timeline(entries[:TIMELINE_MAX]),
-            "timeline_more": len(entries) > TIMELINE_MAX}
+            "timeline_more": len(entries) > TIMELINE_MAX, "staff_told": told}
+
+
+def _told(s: Session) -> dict[str, list[dict]]:
+    """Per PC: who has acknowledged Zayn's notice, latest wording first."""
+    out: dict[str, list[dict]] = defaultdict(list)
+    for n in s.scalars(select(StaffNotice).order_by(StaffNotice.version.desc(), StaffNotice.acknowledged_at)).all():
+        if all(t["user"] != n.user for t in out[n.device_id]):
+            out[n.device_id].append({"user": n.user, "at": _aware(n.acknowledged_at).isoformat(), "version": n.version})
+    return out
 
 
 @router.get("/devices", dependencies=[Depends(owner)])
 def devices(s: Session = Depends(db)):
-    return [_device_view(d) for d in s.scalars(select(Device).order_by(Device.paired_at)).all()]
+    told = _told(s)
+    return [{**_device_view(d), "staff_told": told.get(d.id, [])}
+            for d in s.scalars(select(Device).order_by(Device.paired_at)).all()]
 
 
 class DeviceChange(BaseModel):

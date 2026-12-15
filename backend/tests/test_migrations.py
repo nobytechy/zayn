@@ -31,7 +31,9 @@ def test_migrations_build_exactly_what_the_models_describe(tmp_path):
 
 def test_a_database_from_before_migrations_keeps_its_data(tmp_path):
     db = fresh(tmp_path)
-    db.create_all()   # how 0.25 made its tables
+    # Exactly the tables 0.25 made with create_all (later ones arrive through migrations).
+    old = ["pairing_codes", "devices", "journal_entries", "work_sessions", "events", "settings", "outbox"]
+    Base.metadata.create_all(db.engine, tables=[Base.metadata.tables[n] for n in old])
     with db.engine.begin() as c:
         c.execute(text("INSERT INTO settings (key, value) VALUES ('email', :v)"), {"v": '{"v": "owner@example.com"}'})
     db.upgrade()
