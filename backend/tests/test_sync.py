@@ -273,3 +273,24 @@ def test_the_owner_records_decisions_on_an_alert_as_a_history(client):
     assert alert["seen"] and alert["outcome"] == "explained"
     report = client.get("/v1/owner/sessions/s1", headers=o).json()
     assert report["alerts"][0]["notes"][0]["note"] == "Asked Rudo"
+
+
+def test_staff_and_branches_add_up(client):
+    pc = pair(client, branch="Msasa")
+    j = Journal()
+    j.add(type="notice-acknowledged", user="clerk", machine="MSASA-TILL", version=1)
+    a_session(j, session="s1")
+    a_session(j, session="s2", level="Review", workbook="Stock.xlsx")
+    client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.26.0", "entries": j.lines}, headers=pc)
+    o = owner(client)
+
+    staff = client.get("/v1/owner/staff", headers=o).json()
+    clerk = staff["staff"][0]
+    assert (clerk["user"], clerk["sessions"], clerk["alerts"], clerk["reviews"], clerk["workbooks"], clerk["told"]) == ("clerk", 2, 1, 1, 1, True)
+    assert clerk["edits"] == 2 and staff["hours"] == {"from": 7, "to": 22, "days_off": []}
+
+    branch = client.get("/v1/owner/branches", headers=o).json()["branches"][0]
+    assert (branch["branch"], branch["sessions"], branch["alerts"], branch["staff"]) == ("Msasa", 2, 1, 1)
+    assert len(client.get("/v1/owner/sessions?user=clerk", headers=o).json()) == 2
+    assert len(client.get("/v1/owner/sessions?branch=Msasa", headers=o).json()) == 2
+    assert client.get("/v1/owner/sessions?branch=Avondale", headers=o).json() == []

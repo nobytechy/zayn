@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 
 from sqlalchemy.orm import Session
 
-from . import account, daily, mailer, owner, rules, security, sync
+from . import account, daily, mailer, owner, people, rules, security, sync
 from .brain import FakePlanner, GeminiPlanner
 from .db import Database, is_cloud
 from .config import Settings
@@ -76,6 +76,7 @@ app.include_router(owner.router)
 app.include_router(account.router)
 app.include_router(mailer.router)
 app.include_router(rules.router)
+app.include_router(people.router)
 
 # The owner's dashboard runs on another address (Vite on :5173 while developing, Netlify later).
 app.add_middleware(

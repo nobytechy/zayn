@@ -58,6 +58,14 @@ export interface Rule {
 export type RuleIn = Omit<Rule, "id" | "active" | "text">;
 export interface RuleHit { rule_id: number; rule: string; level: Level; count: number; examples: string[] }
 
+interface Tally {
+  sessions: number; workbooks: number; changes: number; entries: number; alerts: number; reviews: number;
+  edits: number; after_hours: number; pcs: string[]; last: string | null;
+}
+export interface StaffRow extends Tally { user: string; told: boolean }
+export interface BranchRow extends Tally { branch: string; staff: number }
+export interface Hours { from: number; to: number; days_off: number[] }
+
 export class LoggedOut extends Error {}
 
 export const auth = {
@@ -102,6 +110,8 @@ export const api = {
   testEmail: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-email", { method: "POST" }),
   outbox: () => call<OutboxItem[]>("/v1/owner/outbox"),
   rules: () => call<Rule[]>("/v1/owner/rules"),
+  staff: (days: number) => call<{ hours: Hours; staff: StaffRow[] }>(`/v1/owner/staff?days=${days}`),
+  branches: (days: number) => call<{ hours: Hours; branches: BranchRow[] }>(`/v1/owner/branches?days=${days}`),
   addRule: (rule: RuleIn) => call<Rule>("/v1/owner/rules", { method: "POST", body: JSON.stringify(rule) }),
   switchRule: (id: number, active: boolean) => call<Rule>(`/v1/owner/rules/${id}`, { method: "PATCH", body: JSON.stringify({ active }) }),
   deleteRule: (id: number) => call(`/v1/owner/rules/${id}`, { method: "DELETE" }),
@@ -110,7 +120,7 @@ export const api = {
   seen: (id: number) => call(`/v1/owner/events/${id}/seen`, { method: "POST" }),
   addNote: (id: number, outcome: Outcome, note: string) =>
     call<{ notes: Note[]; outcome: Outcome | null }>(`/v1/owner/events/${id}/notes`, { method: "POST", body: JSON.stringify({ outcome, note }) }),
-  sessions: (f: { level?: string; device?: string; workbook_id?: string; days?: number; q?: string }) => {
+  sessions: (f: { level?: string; device?: string; workbook_id?: string; days?: number; q?: string; user?: string; branch?: string }) => {
     const p = new URLSearchParams();
     Object.entries(f).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
     return call<Session[]>(`/v1/owner/sessions?${p}`);

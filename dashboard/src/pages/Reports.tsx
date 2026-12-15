@@ -17,6 +17,8 @@ export default function Reports() {
   const device = params.get("device") ?? "";
   const workbook = params.get("workbook") ?? "";
   const workbookName = params.get("name") ?? "";
+  const user = params.get("user") ?? "";
+  const branch = params.get("branch") ?? "";
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -28,15 +30,19 @@ export default function Reports() {
   const pcs = useData(api.devices).data ?? [];
   // "Open now" isn't a stored level: fetch all and keep the ones still open.
   const { data, error } = useData(
-    () => api.sessions({ q, level: level === "Open" ? "" : level, days, device, workbook_id: workbook }),
-    [q, level, days, device, workbook]);
+    () => api.sessions({ q, level: level === "Open" ? "" : level, days, device, workbook_id: workbook, user, branch }),
+    [q, level, days, device, workbook, user, branch]);
   const rows = (data ?? []).filter((s) => level !== "Open" || !s.closed_at);
 
   return (
     <>
-      <PageHeader title={workbookName || "Reports"}
+      <PageHeader title={workbookName || (user && `Reports by ${user}`) || (branch && `Reports at ${branch === "-" ? "PCs without a branch" : branch}`) || "Reports"}
         sub={workbookName ? "Every session of this workbook, on any PC." : "One report per workbook session: who opened it, what changed, and when."}
-        actions={workbook && <button onClick={() => set("workbook", "")}><Icon name="close" size={16} /> All workbooks</button>} />
+        actions={(workbook || user || branch) && (
+          <button onClick={() => { const n = new URLSearchParams(params); ["workbook", "name", "user", "branch"].forEach((k) => n.delete(k)); setParams(n, { replace: true }); }}>
+            <Icon name="close" size={16} /> All reports
+          </button>
+        )} />
 
       <Card>
         <div className="filters">

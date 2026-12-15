@@ -131,7 +131,7 @@ def mark_all_seen(s: Session = Depends(db)):
 
 @router.get("/sessions", dependencies=[Depends(owner)])
 def sessions(level: str | None = None, device: str | None = None, workbook_id: str | None = None, days: int = 30,
-             q: str = "", s: Session = Depends(db)):
+             q: str = "", user: str | None = None, branch: str | None = None, s: Session = Depends(db)):
     query = (select(WorkSession).where(WorkSession.opened_at >= now() - timedelta(days=days), WorkSession.viewed_only.is_(False))
              .order_by(WorkSession.opened_at.desc()).limit(500))
     if level:
@@ -142,7 +142,12 @@ def sessions(level: str | None = None, device: str | None = None, workbook_id: s
         query = query.where(WorkSession.workbook_id == workbook_id)
     if q:
         query = query.where(WorkSession.workbook.ilike(f"%{q}%"))
+    if user:
+        query = query.where(WorkSession.user == user)
     devices = {d.id: d for d in s.scalars(select(Device)).all()}
+    if branch is not None:   # "-" = PCs without a branch
+        want = "" if branch == "-" else branch
+        query = query.where(WorkSession.device_id.in_([d.id for d in devices.values() if (d.branch or "") == want]))
     return [_session_view(w, devices) for w in s.scalars(query).all()]
 
 

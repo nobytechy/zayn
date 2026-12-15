@@ -12,6 +12,8 @@ export const nav: NavGroup[] = [
       { to: "/alerts", label: "Alerts", icon: "alert", count: "alerts" },
       { to: "/reports", label: "Reports", icon: "report" },
       { to: "/workbooks", label: "Workbooks", icon: "book" },
+      { to: "/staff", label: "Staff", icon: "user" },
+      { to: "/branches", label: "Branches", icon: "home" },
     ],
   },
   {

@@ -11,6 +11,7 @@ import EditPc from "./pages/EditPc";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
+import { Branches, Staff } from "./pages/People";
 import Pcs from "./pages/Pcs";
 import ReportDetail from "./pages/ReportDetail";
 import Reports from "./pages/Reports";
@@ -46,6 +47,8 @@ export default function App() {
           <Route path="reports" element={<Reports />} />
           <Route path="reports/:id" element={<ReportDetail />} />
           <Route path="workbooks" element={<Workbooks />} />
+          <Route path="staff" element={<Staff />} />
+          <Route path="branches" element={<Branches />} />
           <Route path="pcs" element={<Pcs />} />
           <Route path="pcs/connect" element={<ConnectPc />} />
           <Route path="pcs/:id" element={<EditPc />} />
