@@ -139,6 +139,14 @@ def render(event: Event, session: WorkSession | None, device: Device | None, lin
     if parts["items_more"]:
         items_html += f'<tr><td></td><td style="padding:10px 0;color:{MUTED};font-size:13px">… and {parts["items_more"]} more in the dashboard</td></tr>'
 
+    rules_html = ""
+    for hit in (session.rule_hits if session and session.rule_hits else []):
+        examples = "".join(f'<div style="font-size:13px;color:{INK};padding:2px 0">• {h(x)}</div>' for x in hit["examples"])
+        rules_html += (f'<tr><td style="padding:16px 28px 0"><div style="border:1px solid {LINE};border-left:4px solid {GREEN};'
+                       f'border-radius:10px;padding:12px 14px"><div style="font-size:12px;color:{MUTED};font-weight:700;'
+                       f'text-transform:uppercase;letter-spacing:.04em">Your rule</div><div style="font-weight:700;font-size:14px;'
+                       f'margin:4px 0 6px">{h(hit["rule"])} ({hit["count"]})</div>{examples}</div></td></tr>')
+
     notes = " · ".join(n[0].upper() + n[1:] for n in parts["notes"])
     things = ""
     if parts["items"]:
@@ -167,6 +175,7 @@ def render(event: Event, session: WorkSession | None, device: Device | None, lin
   </td></tr>
   <tr><td style="padding:18px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">{rows}</table></td></tr>
   {things}
+  {rules_html}
   {f'<tr><td style="padding:14px 28px 0;color:{MUTED};font-size:13px">{h(notes)}</td></tr>' if notes else ""}
   {'<tr><td style="padding:16px 28px 0"><div style="background:#fff3df;color:#6d4300;border-radius:10px;padding:12px 14px;font-size:13px">'
    'Excel closed without Zayn (crash, power cut, or forced closed). Zayn rebuilt this report from its signed records.</div></td></tr>'
@@ -187,6 +196,9 @@ def render(event: Event, session: WorkSession | None, device: Device | None, lin
     text_lines += [f"{k}: {v}" for k, v in facts]
     if session and session.report:
         text_lines += ["", session.report]
+    if session and session.rule_hits:
+        from .rules import hits_text
+        text_lines += ["", hits_text(session.rule_hits)]
     elif event.detail:
         text_lines += ["", event.detail]
     text_lines += ["", f"Open the full report: {link}", "", f"Powered by Noby Tebulo — {PORTFOLIO}"]

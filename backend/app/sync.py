@@ -174,10 +174,15 @@ def _apply(s: Session, device: Device, f: dict) -> None:
         ws.report = str(f.get("report", ""))
         ws.workbook_id = ws.workbook_id or str(f.get("workbookId", ""))
         s.add(ws)
+        from .rules import apply_rules, hits_text
+        apply_rules(s, ws)   # the owner's rules can raise the level
         if ws.level in ("Alert", "Review"):
             what = f"{ws.findings} change{'s' if ws.findings != 1 else ''} to existing data"
+            if ws.rule_hits:
+                what = (what + ", " if ws.findings else "") + "your rules"
+            detail = "\n\n".join(x for x in (ws.report, hits_text(ws.rule_hits)) if x)
             _event(s, device, ws.level, "report", f"{ws.workbook or 'A workbook'} on {_pc(device)}: {what}",
-                   ws.report, session_id=session_id, at=at)
+                   detail, session_id=session_id, at=at)
     elif kind == "journal-problem":
         _event(s, device, "Alert", "journal", f"Zayn's records on {_pc(device)} were tampered with",
                str(f.get("problem", "")), at=at)

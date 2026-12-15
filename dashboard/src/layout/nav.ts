@@ -17,6 +17,7 @@ export const nav: NavGroup[] = [
   {
     title: "Setup",
     items: [
+      { to: "/rules", label: "Rules", icon: "spark" },
       { to: "/pcs", label: "PCs", icon: "pc" },
       { to: "/pcs/connect", label: "Connect a PC", icon: "plus" },
       { to: "/settings", label: "Settings", icon: "gear" },
@@ -29,6 +30,7 @@ export function titleFor(path: string): string {
   if (path.startsWith("/reports/")) return "Report";
   if (path.startsWith("/pcs/connect")) return "Connect a PC";
   if (path.startsWith("/settings/pin")) return "PIN";
+  if (path.startsWith("/rules/new")) return "Add a rule";
   if (/^\/pcs\/[^/]+/.test(path)) return "Edit PC";
   for (const g of nav) for (const i of g.items) if (i.to === path) return i.label;
   return "Zayn";

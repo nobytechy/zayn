@@ -14,6 +14,7 @@ import NotFound from "./pages/NotFound";
 import Pcs from "./pages/Pcs";
 import ReportDetail from "./pages/ReportDetail";
 import Reports from "./pages/Reports";
+import { NewRule, Rules } from "./pages/Rules";
 import Settings from "./pages/Settings";
 import Workbooks from "./pages/Workbooks";
 
@@ -48,6 +49,8 @@ export default function App() {
           <Route path="pcs" element={<Pcs />} />
           <Route path="pcs/connect" element={<ConnectPc />} />
           <Route path="pcs/:id" element={<EditPc />} />
+          <Route path="rules" element={<Rules />} />
+          <Route path="rules/new" element={<NewRule />} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/pin" element={<ChangePin />} />
           <Route path="login" element={<Navigate to="/" replace />} />

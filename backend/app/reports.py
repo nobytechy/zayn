@@ -65,7 +65,7 @@ def timeline(entries: list[JournalEntry]) -> list[dict]:
             before, after = str(f.get("from") or ""), str(f.get("to") or "")
             kind = "added" if not before else "deleted" if not after else "changed"
             out.append({"at": at, "type": "edit", "kind": kind, "sheet": f.get("sheet", ""), "cell": f.get("cell", ""),
-                        "what": _what(header, label), "before": before, "after": after,
+                        "what": _what(header, label), "header": header, "before": before, "after": after,
                         "formula": bool(f.get("fromFormula") or f.get("toFormula")), "via_zayn": bool(f.get("viaZayn"))})
         elif e.type == "finding":
             out.append({"at": at, "type": "finding", "kind": str(f.get("kind", "")), "sheet": f.get("sheet", ""),

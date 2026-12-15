@@ -161,7 +161,8 @@ def session(session_id: str, s: Session = Depends(db)):
                   "outcome": _outcome(notes.get(e.id, []))} for e in alerts]
     return {**_session_view(w, devices), "report": w.report, "path": w.path, "machine": w.machine,
             **parse_report(w.report), "timeline": timeline(entries[:TIMELINE_MAX]),
-            "timeline_more": len(entries) > TIMELINE_MAX, "staff_told": told, "alerts": decisions}
+            "timeline_more": len(entries) > TIMELINE_MAX, "staff_told": told, "alerts": decisions,
+            "rule_hits": w.rule_hits or []}
 
 
 def _told(s: Session) -> dict[str, list[dict]]:

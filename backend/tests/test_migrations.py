@@ -31,9 +31,16 @@ def test_migrations_build_exactly_what_the_models_describe(tmp_path):
 
 def test_a_database_from_before_migrations_keeps_its_data(tmp_path):
     db = fresh(tmp_path)
-    # Exactly the tables 0.25 made with create_all (later ones arrive through migrations).
-    old = ["pairing_codes", "devices", "journal_entries", "work_sessions", "events", "settings", "outbox"]
-    Base.metadata.create_all(db.engine, tables=[Base.metadata.tables[n] for n in old])
+    # Exactly what 0.25 made with create_all: the baseline tables, and no version record.
+    from alembic import command
+    from alembic.config import Config
+    from app.db import MIGRATIONS
+    config = Config(str(MIGRATIONS.parent / "alembic.ini"))
+    config.set_main_option("script_location", str(MIGRATIONS))
+    with db.engine.begin() as c:
+        config.attributes["connection"] = c
+        command.upgrade(config, "0001")
+        c.execute(text("DROP TABLE alembic_version"))
     with db.engine.begin() as c:
         c.execute(text("INSERT INTO settings (key, value) VALUES ('email', :v)"), {"v": '{"v": "owner@example.com"}'})
     db.upgrade()

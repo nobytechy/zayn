@@ -84,6 +84,19 @@ function Report({ r }: { r: Detail }) {
         </Card>
       )}
 
+      {r.rule_hits.length > 0 && (
+        <Card title="Your rules found">
+          <ul className="rule-hits">
+            {r.rule_hits.map((h) => (
+              <li key={h.rule_id}>
+                <span className="rule-hit-head"><Badge level={h.level} /> <b>{h.rule}</b> <span className="muted">({h.count})</span></span>
+                <ul>{h.examples.map((x) => <li key={x}>{x}</li>)}</ul>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       {r.alerts.filter((a) => a.level !== "Info").map((a) => (
         <Card key={a.id} title="Your decision" className="decision-card">
           <p className="muted small">{a.title}</p>

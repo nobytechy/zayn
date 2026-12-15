@@ -81,6 +81,7 @@ class WorkSession(Base):
     recovered: Mapped[bool] = mapped_column(Boolean, default=False)
     viewed_only: Mapped[bool] = mapped_column(Boolean, default=False)
     report: Mapped[str] = mapped_column(Text, default="")
+    rule_hits: Mapped[list | None] = mapped_column(JSON, nullable=True)   # what the owner's rules found
 
 
 class Event(Base):
@@ -144,3 +145,25 @@ class EventNote(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     outcome: Mapped[str] = mapped_column(String(20))      # explained / checking / fixed / note
     note: Mapped[str] = mapped_column(Text, default="")
+
+
+class Rule(Base):
+    """One of the owner's rules, checked against every workbook report as it arrives.
+
+    kind "column":  any change to existing figures in a column (e.g. Gross).
+    kind "percent": a number changed by more than `percent` % (optionally only in `column`).
+    kind "hours":   any edit outside from_hour..to_hour, or on a day off (owner's time zone).
+    `workbook` limits a rule to workbooks whose name contains it; empty = every workbook.
+    """
+    __tablename__ = "rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    column: Mapped[str] = mapped_column(String(120), default="")
+    workbook: Mapped[str] = mapped_column(String(200), default="")
+    percent: Mapped[int] = mapped_column(Integer, default=0)
+    from_hour: Mapped[int] = mapped_column(Integer, default=7)
+    to_hour: Mapped[int] = mapped_column(Integer, default=22)
+    days_off: Mapped[list] = mapped_column(JSON, default=list)      # 0 = Monday … 6 = Sunday
+    level: Mapped[str] = mapped_column(String(10), default="Alert")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -32,7 +32,7 @@ export interface TimelineItem {
 export interface ReportDetail extends Session {
   report: string; path: string; machine: string; items: Finding[]; items_more: number; notes: string[];
   timeline: TimelineItem[]; timeline_more: boolean; staff_told: Told | null;
-  alerts: SessionAlert[];
+  alerts: SessionAlert[]; rule_hits: RuleHit[];
 }
 export interface Told { user: string; at: string; version: number }
 export interface Device {
@@ -46,6 +46,14 @@ export interface Workbook {
 
 export interface Settings { email: string; email_alerts: boolean; email_reviews: boolean; mail_ready: boolean; pin_set: boolean }
 export interface OutboxItem { id: number; at: string; to: string; subject: string; status: "pending" | "sent" | "failed"; attempts: number; error: string }
+
+export type RuleKind = "column" | "percent" | "hours";
+export interface Rule {
+  id: number; kind: RuleKind; column: string; workbook: string; percent: number; from_hour: number; to_hour: number;
+  days_off: number[]; level: "Alert" | "Review"; active: boolean; text: string;
+}
+export type RuleIn = Omit<Rule, "id" | "active" | "text">;
+export interface RuleHit { rule_id: number; rule: string; level: Level; count: number; examples: string[] }
 
 export class LoggedOut extends Error {}
 
@@ -66,7 +74,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Something went wrong (${response.status}).`);
+    // FastAPI: a sentence for our own errors, a list for invalid input ("Value error, Which column?").
+    const detail = Array.isArray(body.detail) ? String(body.detail[0]?.msg ?? "").replace(/^Value error, /, "") : body.detail;
+    throw new Error(detail || `Something went wrong (${response.status}).`);
   }
   return response.json() as Promise<T>;
 }
@@ -87,6 +97,10 @@ export const api = {
     call<Settings>("/v1/owner/settings", { method: "PATCH", body: JSON.stringify(change) }),
   testEmail: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-email", { method: "POST" }),
   outbox: () => call<OutboxItem[]>("/v1/owner/outbox"),
+  rules: () => call<Rule[]>("/v1/owner/rules"),
+  addRule: (rule: RuleIn) => call<Rule>("/v1/owner/rules", { method: "POST", body: JSON.stringify(rule) }),
+  switchRule: (id: number, active: boolean) => call<Rule>(`/v1/owner/rules/${id}`, { method: "PATCH", body: JSON.stringify({ active }) }),
+  deleteRule: (id: number) => call(`/v1/owner/rules/${id}`, { method: "DELETE" }),
   overview: () => call<Overview>("/v1/owner/overview"),
   events: (unseen = false) => call<Event[]>(`/v1/owner/events?days=90${unseen ? "&unseen=true" : ""}`),
   seen: (id: number) => call(`/v1/owner/events/${id}/seen`, { method: "POST" }),
