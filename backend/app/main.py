@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     security.secret_key()   # fail at start, not at the owner's first sign-in, if the cloud key is missing
     app.state.http = httpx.AsyncClient()
     app.state.db = Database()
-    app.state.db.create_all()
+    app.state.db.upgrade()
     if settings.fake_brain or not settings.gemini_api_key:
         app.state.planner = FakePlanner()
         log.warning("Using the FAKE planner (%s)", "ZAYN_FAKE_BRAIN=1" if settings.fake_brain else "GEMINI_API_KEY not set")

@@ -43,6 +43,9 @@ internal static class Sync
 
     public static bool IsPaired => Load() != null;
 
+    /// <summary>This PC's token for the owner's server, or null when not connected. Also used by the AI brain.</summary>
+    internal static string? DeviceToken => Load()?.Token;
+
     public static void Start()
     {
         _timer = new Timer(_ => Run(), null, TimeSpan.FromSeconds(15), Every);

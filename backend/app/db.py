@@ -8,6 +8,7 @@ on both (SQLAlchemy), so moving to the cloud is a setting, not a rewrite.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from collections.abc import Iterator
 
 from sqlalchemy import create_engine, event
@@ -56,12 +57,39 @@ def make_engine(url: str | None = None):
                          pool_timeout=20, connect_args={"connect_timeout": 10, "application_name": "zayn-backend"})
 
 
+MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
+BASELINE = "0001"   # the tables as they were before migrations
+
+
 class Database:
     def __init__(self, url: str | None = None):
         self.engine = make_engine(url)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
 
+    def upgrade(self) -> None:
+        """Brings the database to the latest version, keeping its data (Alembic, migrations/).
+
+        Three cases: a new database gets every table; one made by an earlier Zayn (tables but no
+        version record, from before migrations) is marked as the baseline first, so nothing is
+        recreated; an up-to-date one is left alone. Runs at every server start, so a deploy with
+        a new column needs no manual step."""
+        from alembic import command
+        from alembic.config import Config
+        from sqlalchemy import inspect
+
+        from . import models  # noqa: F401  (registers the tables)
+
+        config = Config(str(MIGRATIONS.parent / "alembic.ini"))
+        config.set_main_option("script_location", str(MIGRATIONS))
+        with self.engine.begin() as connection:
+            config.attributes["connection"] = connection
+            tables = set(inspect(connection).get_table_names())
+            if "alembic_version" not in tables and "devices" in tables:
+                command.stamp(config, BASELINE)
+            command.upgrade(config, "head")
+
     def create_all(self) -> None:
+        """Tests only: tables straight from the models, no migrations."""
         from . import models  # noqa: F401  (registers the tables)
         Base.metadata.create_all(self.engine)
 

@@ -21,7 +21,11 @@ def client(tmp_path, monkeypatch):
     cloud = os.environ.get("ZAYN_TEST_DATABASE_URL")
     if cloud:
         from app.db import Base, Database
-        Base.metadata.drop_all(Database(cloud).engine)   # each test starts empty
+        from sqlalchemy import text
+        engine = Database(cloud).engine
+        Base.metadata.drop_all(engine)   # each test starts empty
+        with engine.begin() as c:
+            c.execute(text("DROP TABLE IF EXISTS alembic_version"))
         monkeypatch.setenv("ZAYN_SECRET_KEY", "test-" + "k" * 40)
     monkeypatch.setenv("DATABASE_URL", cloud or f"sqlite:///{tmp_path / 'zayn.db'}")
     monkeypatch.setenv("ZAYN_SECRET_FILE", str(tmp_path / "secret"))

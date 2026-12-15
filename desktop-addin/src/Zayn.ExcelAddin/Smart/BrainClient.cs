@@ -59,25 +59,52 @@ internal static class BrainClient
     private const int MaxValuesPerColumn = 40;
 
     // Must be LONGER than the backend's worst case (2 Gemini attempts × 20 s), or a slow but
-    // working answer would be reported as a failure.
+    // working answer would be reported as a failure. In the cloud, add the free server's wake-up (~1 min).
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan CloudWait = TimeSpan.FromSeconds(100);
 
-    // UseProxy = false: the backend is on this PC. A company proxy configured in Windows must
-    // never be asked to reach 127.0.0.1.
-    private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false })
-    {
-        BaseAddress = new Uri(AppInfo.BrainUrl),
-        Timeout = Wait,
-    };
+    // The brain lives on the same server as the owner's dashboard (AppInfo.CloudUrl): in the cloud
+    // for the branches, or on this PC while developing. In the cloud the server only answers
+    // connected PCs, so the PC's token goes with each question; the Gemini key never leaves it.
+    // On this PC: UseProxy = false, a company proxy must never be asked to reach 127.0.0.1.
+    private static readonly HttpClient Local = new(new HttpClientHandler { UseProxy = false }) { Timeout = Wait };
+    private static readonly HttpClient Cloud = new() { Timeout = CloudWait };
+
+    private static bool IsLocal(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsLoopback;
 
     public static async Task<BrainResult> AskAsync(BrainJob job)
     {
+        var server = AppInfo.CloudUrl;
+        var local = IsLocal(server);
+        if (!AppInfo.CloudUrlIsSafe(server))
+        {
+            Log.Warn("Brain: refused, the server address isn't https");
+            return new BrainResult(null, string.Empty,
+                "I can only use my AI brain over a secure (https) connection. Ask whoever set up Zayn to check its address.");
+        }
+
         var json = new JavaScriptSerializer().Serialize(Request(job));
         try
         {
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var response = await Http.PostAsync("/v1/brain", content).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Post, server + "/v1/brain")
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+            if (Evidence.Sync.DeviceToken is { } token)
+            {
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            }
+
+            using var response = await (local ? Local : Cloud).SendAsync(request).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                Log.Warn("Brain: the server wants a connected PC");
+                return new BrainResult(null, string.Empty,
+                    "My AI brain works once this PC is connected to the owner's dashboard (Zayn → Help → Connect). " +
+                    "Until then I can answer the simpler questions.");
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 Log.Warn($"Brain returned HTTP {(int)response.StatusCode}");
@@ -89,17 +116,21 @@ internal static class BrainClient
         catch (TaskCanceledException ex)
         {
             // Connected, but no answer in time: usually a slow internet connection to Gemini.
-            Log.Warn($"Brain timed out after {Wait.TotalSeconds:0} s", ex);
+            Log.Warn($"Brain timed out after {(local ? Wait : CloudWait).TotalSeconds:0} s", ex);
             return new BrainResult(null, string.Empty,
                 "My AI brain is taking too long to answer (probably a slow internet connection). Please try again in a moment.");
         }
         catch (HttpRequestException ex)
         {
-            // Nothing listening on the port: the backend isn't running.
             Log.Warn("Brain not reachable", ex);
-            return new BrainResult(null, string.Empty,
-                "My AI brain isn't running on this PC, so I can only answer the simpler questions right now.\n\n" +
-                "To start it: open the backend folder and run the command in its README, then ask again.");
+            return local
+                // Nothing listening on the port: the backend isn't running (development).
+                ? new BrainResult(null, string.Empty,
+                    "My AI brain isn't running on this PC, so I can only answer the simpler questions right now.\n\n" +
+                    "To start it: open the backend folder and run the command in its README, then ask again.")
+                // No internet: Zayn's own answers still work offline.
+                : new BrainResult(null, string.Empty,
+                    "I can't reach my AI brain (no internet right now?), so I can only answer the simpler questions. Try again in a moment.");
         }
     }
 

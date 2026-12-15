@@ -20,8 +20,9 @@ public static class AppInfo
     public const string SupportWhatsApp = "263774603865";
 
     /// <summary>
-    /// The Zayn backend that holds the AI key. Development: on this PC (see backend/README.md).
-    /// TODO: the cloud address + per-device authentication once the backend is hosted.
+    /// The Zayn backend on this PC, for development (see backend/README.md). Used when ZAYN_CLOUD_URL
+    /// isn't set. In the branches it is: the AI brain and the dashboard sync then both go to the
+    /// cloud server, and the brain answers only connected PCs (the Gemini key stays on the server).
     /// </summary>
     public const string BrainUrl = "http://127.0.0.1:8765";
 
