@@ -92,6 +92,25 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+/** Downloads a file the server makes (Excel, PDF). Signed in, so a plain link can't do it. */
+export async function download(path: string, fallbackName: string): Promise<void> {
+  const response = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${auth.get() ?? ""}` } });
+  if (response.status === 401) {
+    auth.clear();
+    throw new LoggedOut();
+  }
+  if (!response.ok) throw new Error(`Couldn't make the file (${response.status}).`);
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const api = {
   /** Signs in; true when the owner still uses the first PIN from the server and should choose their own. */
   login: async (pin: string) => {

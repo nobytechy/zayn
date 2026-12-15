@@ -551,3 +551,7 @@ select { width: auto; cursor: pointer; }
 .branch-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; font-size: 0.88rem; color: var(--muted);
   padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .branch-stats b { color: var(--ink); }
+
+.download { display: inline-flex; flex-direction: column; gap: 2px; }
+.download small { font-size: 0.75rem; }
+@media (max-width: 719px) { .report-hero-actions .download, .report-hero-actions .download button { width: 100%; } }

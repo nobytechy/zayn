@@ -7,6 +7,9 @@ sqlalchemy>=2.0
 psycopg[binary]>=3.2
 # database upgrades that keep the data (backend/migrations)
 alembic>=1.14
+# exports: reports to Excel and PDF (pure Python wheels, no system libraries)
+openpyxl>=3.1
+reportlab>=4.2
 # time zones for emails on Windows (it has no system time-zone database for Python)
 tzdata>=2024.1
 # development

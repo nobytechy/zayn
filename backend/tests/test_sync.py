@@ -294,3 +294,11 @@ def test_staff_and_branches_add_up(client):
     assert len(client.get("/v1/owner/sessions?user=clerk", headers=o).json()) == 2
     assert len(client.get("/v1/owner/sessions?branch=Msasa", headers=o).json()) == 2
     assert client.get("/v1/owner/sessions?branch=Avondale", headers=o).json() == []
+
+
+def test_the_dashboard_may_delete_and_read_export_names(client):
+    """Browsers ask first (CORS preflight): rules are deleted with DELETE, exports send a file name."""
+    r = client.options("/v1/owner/rules/1", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "DELETE"})
+    assert r.status_code == 200 and "DELETE" in r.headers["access-control-allow-methods"]
+    r = client.get("/health", headers={"Origin": "http://localhost:5173"})
+    assert "content-disposition" in r.headers.get("access-control-expose-headers", "").lower()

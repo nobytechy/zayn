@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 
 from sqlalchemy.orm import Session
 
-from . import account, daily, mailer, owner, people, rules, security, sync
+from . import account, daily, exports, mailer, owner, people, rules, security, sync
 from .brain import FakePlanner, GeminiPlanner
 from .db import Database, is_cloud
 from .config import Settings
@@ -77,13 +77,15 @@ app.include_router(account.router)
 app.include_router(mailer.router)
 app.include_router(rules.router)
 app.include_router(people.router)
+app.include_router(exports.router)
 
 # The owner's dashboard runs on another address (Vite on :5173 while developing, Netlify later).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("DASHBOARD_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()],
-    allow_methods=["GET", "POST", "PATCH"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],   # so the dashboard can read an export's file name
 )
 
 

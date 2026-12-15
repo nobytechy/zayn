@@ -1,9 +1,9 @@
 // Every workbook session, searchable. Filters live in the address, so links can open a filtered view.
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { api, dayTime, duration, plural } from "../api";
+import { api, dayTime, download, duration, plural } from "../api";
 import type { Session } from "../api";
 import { Icon } from "../components/Icon";
-import { Badge, Card, Empty, Loading, PageHeader, Problem } from "../components/ui";
+import { Badge, Card, DownloadButton, Empty, Loading, PageHeader, Problem } from "../components/ui";
 import { useData } from "../lib/data";
 
 const LEVELS = [["", "All"], ["Alert", "Alerts"], ["Review", "Review"], ["Info", "All good"], ["Open", "Open now"]];
@@ -38,11 +38,19 @@ export default function Reports() {
     <>
       <PageHeader title={workbookName || (user && `Reports by ${user}`) || (branch && `Reports at ${branch === "-" ? "PCs without a branch" : branch}`) || "Reports"}
         sub={workbookName ? "Every session of this workbook, on any PC." : "One report per workbook session: who opened it, what changed, and when."}
-        actions={(workbook || user || branch) && (
-          <button onClick={() => { const n = new URLSearchParams(params); ["workbook", "name", "user", "branch"].forEach((k) => n.delete(k)); setParams(n, { replace: true }); }}>
-            <Icon name="close" size={16} /> All reports
-          </button>
-        )} />
+        actions={<>
+          {(workbook || user || branch) && (
+            <button onClick={() => { const n = new URLSearchParams(params); ["workbook", "name", "user", "branch"].forEach((k) => n.delete(k)); setParams(n, { replace: true }); }}>
+              <Icon name="close" size={16} /> All reports
+            </button>
+          )}
+          <DownloadButton label="Excel" icon="sheet" run={() => {
+            const f = new URLSearchParams();
+            Object.entries({ q, level: level === "Open" ? "" : level, days: String(days), device, workbook_id: workbook, user, branch })
+              .forEach(([k, v]) => v && f.set(k, v));
+            return download(`/v1/owner/export/reports.xlsx?${f}`, "Zayn reports.xlsx");
+          }} />
+        </>} />
 
       <Card>
         <div className="filters">

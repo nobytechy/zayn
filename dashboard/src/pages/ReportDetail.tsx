@@ -1,11 +1,11 @@
 // One workbook session, laid out: what to look at first, the facts, then every edit with its time.
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { api, clock, dayTime, duration, plural } from "../api";
+import { api, clock, dayTime, download, duration, plural } from "../api";
 import type { Finding, ReportDetail as Detail, TimelineItem } from "../api";
 import { Icon } from "../components/Icon";
 import { Decision } from "../components/Decision";
-import { Badge, Card, Change, Empty, Loading, Pct, Problem } from "../components/ui";
+import { Badge, Card, Change, DownloadButton, Empty, Loading, Pct, Problem } from "../components/ui";
 import { useAuth, useData } from "../lib/data";
 import { useNotices } from "../layout/Shell";
 
@@ -48,7 +48,8 @@ function Report({ r }: { r: Detail }) {
         </div>
         <div className="report-hero-actions">
           {unseen && <button className="primary" onClick={markSeen}><Icon name="check" size={18} /> Mark as seen</button>}
-          <button onClick={() => window.print()}><Icon name="report" size={18} /> Print</button>
+          <DownloadButton label="PDF" icon="report" run={() => download(`/v1/owner/export/reports/${r.id}.pdf`, "Zayn report.pdf")} />
+          <DownloadButton label="Excel" icon="sheet" run={() => download(`/v1/owner/export/reports/${r.id}.xlsx`, "Zayn report.xlsx")} />
         </div>
       </section>
 

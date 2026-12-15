@@ -97,3 +97,22 @@ export function Pct({ value }: { value: number | null }) {
   if (value === null) return null;
   return <span className={`pct ${Math.abs(value) >= 20 ? "big" : ""}`}>{value > 0 ? "+" : ""}{value}%</span>;
 }
+
+/** A button that downloads an export, with its own busy state and error. */
+export function DownloadButton({ label, icon, run }: { label: string; icon: IconName; run: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <span className="download">
+      <button disabled={busy} title={error || undefined}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try { await run(); } catch (e) { setError(e instanceof Error ? e.message : "Couldn't download."); } finally { setBusy(false); }
+        }}>
+        <Icon name={icon} size={18} /> {busy ? "Making…" : label}
+      </button>
+      {error && <small className="error">{error}</small>}
+    </span>
+  );
+}
