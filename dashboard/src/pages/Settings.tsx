@@ -99,6 +99,26 @@ export default function Settings() {
         )}
       </Card>
 
+      <Card title="Daily summary">
+        <p className="muted">One email a day with the whole business: sessions, alerts and PCs that went quiet.</p>
+        <label className="switch">
+          <input type="checkbox" checked={data.daily_summary} disabled={busy || !data.email}
+            onChange={(e) => run(() => api.changeSettings({ daily_summary: e.target.checked }), "Saved.")} />
+          <span className="switch-track" aria-hidden="true" />
+          <span><b>Send me a daily summary</b><small>{data.email ? `To ${data.email}` : "Add your email address above first."}</small></span>
+        </label>
+        <label className="field-label" htmlFor="hour">At</label>
+        <select id="hour" value={data.daily_hour} disabled={busy}
+          onChange={(e) => run(() => api.changeSettings({ daily_hour: Number(e.target.value) }), "Saved.")}>
+          {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}
+        </select>
+        <div className="row-actions">
+          <button disabled={busy || !data.email || !data.mail_ready} onClick={() => run(api.testSummary, `Today's summary sent to ${data.email}.`)}>
+            <Icon name="arrow" size={18} /> Send today's summary now
+          </button>
+        </div>
+      </Card>
+
       <Card title="About">
         <p className="muted">Zayn for Excel: the owner's dashboard.</p>
         <PoweredBy className="left" />

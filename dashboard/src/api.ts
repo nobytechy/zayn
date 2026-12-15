@@ -44,7 +44,10 @@ export interface Workbook {
   sessions: number; alerts: number; reviews: number; last: string;
 }
 
-export interface Settings { email: string; email_alerts: boolean; email_reviews: boolean; mail_ready: boolean; pin_set: boolean }
+export interface Settings {
+  email: string; email_alerts: boolean; email_reviews: boolean; mail_ready: boolean; pin_set: boolean;
+  daily_summary: boolean; daily_hour: number;
+}
 export interface OutboxItem { id: number; at: string; to: string; subject: string; status: "pending" | "sent" | "failed"; attempts: number; error: string }
 
 export type RuleKind = "column" | "percent" | "hours";
@@ -93,8 +96,9 @@ export const api = {
     auth.set(token);   // this browser stays signed in; every other one is signed out
   },
   settings: () => call<Settings>("/v1/owner/settings"),
-  changeSettings: (change: Partial<Pick<Settings, "email" | "email_alerts" | "email_reviews">>) =>
+  changeSettings: (change: Partial<Pick<Settings, "email" | "email_alerts" | "email_reviews" | "daily_summary" | "daily_hour">>) =>
     call<Settings>("/v1/owner/settings", { method: "PATCH", body: JSON.stringify(change) }),
+  testSummary: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-summary", { method: "POST" }),
   testEmail: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-email", { method: "POST" }),
   outbox: () => call<OutboxItem[]>("/v1/owner/outbox"),
   rules: () => call<Rule[]>("/v1/owner/rules"),

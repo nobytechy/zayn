@@ -296,6 +296,23 @@ def outbox(s: Session = Depends(db)):
              "attempts": m.attempts, "error": m.last_error} for m in rows]
 
 
+@router.post("/settings/test-summary", dependencies=[Depends(account.owner)])
+def test_summary(s: Session = Depends(db)):
+    """Today's summary, now: to see what it looks like."""
+    from .daily import build
+    to = account.get(s, "email", "")
+    if not to:
+        raise HTTPException(400, "Add your email address first.")
+    if not configured():
+        raise HTTPException(400, "Email isn't set up on the server yet (SMTP settings).")
+    subject, html, text = build(s, now())
+    try:
+        transport(_message(to, subject, html, text))
+    except Exception as ex:
+        raise HTTPException(502, f"The mail server said no: {type(ex).__name__}. Check the SMTP settings.") from ex
+    return {"ok": True, "to": to}
+
+
 @router.post("/settings/test-email", dependencies=[Depends(account.owner)])
 def test_email(s: Session = Depends(db)):
     to = account.get(s, "email", "")

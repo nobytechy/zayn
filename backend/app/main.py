@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 
 from sqlalchemy.orm import Session
 
-from . import account, mailer, owner, rules, security, sync
+from . import account, daily, mailer, owner, rules, security, sync
 from .brain import FakePlanner, GeminiPlanner
 from .db import Database, is_cloud
 from .config import Settings
@@ -60,9 +60,10 @@ async def lifespan(app: FastAPI):
 
 
 async def _send_outbox_forever(app: FastAPI) -> None:
-    """Retries emails that couldn't go yet (no internet, mail server down). Every minute."""
+    """Every minute: queues the daily summary when it's due, then sends (and retries) the outbox."""
     while True:
         try:
+            await asyncio.to_thread(daily.queue_if_due, app.state.db)
             await asyncio.to_thread(mailer.deliver_pending, app.state.db)
         except Exception:
             log.exception("outbox round failed")

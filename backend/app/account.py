@@ -136,6 +136,8 @@ class SettingsChange(BaseModel):
     email: str | None = Field(default=None, max_length=300)
     email_alerts: bool | None = None
     email_reviews: bool | None = None
+    daily_summary: bool | None = None
+    daily_hour: int | None = Field(default=None, ge=0, le=23)
 
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -145,7 +147,8 @@ def settings_view(s: Session) -> dict:
     from . import mailer
     return {"email": get(s, "email", ""), "email_alerts": bool(get(s, "email_alerts", True)),
             "email_reviews": bool(get(s, "email_reviews", False)), "mail_ready": mailer.configured(),
-            "pin_set": bool(get(s, "pin_hash"))}
+            "pin_set": bool(get(s, "pin_hash")), "daily_summary": bool(get(s, "daily_summary", False)),
+            "daily_hour": int(get(s, "daily_hour", 19))}
 
 
 @router.get("/settings", dependencies=[Depends(owner)])
@@ -160,7 +163,7 @@ def change_settings(body: SettingsChange, s: Session = Depends(db)):
         if email and not EMAIL.match(email):
             raise HTTPException(400, "That doesn't look like an email address.")
         put(s, "email", email)
-    for key in ("email_alerts", "email_reviews"):
+    for key in ("email_alerts", "email_reviews", "daily_summary", "daily_hour"):
         if getattr(body, key) is not None:
             put(s, key, getattr(body, key))
     s.commit()

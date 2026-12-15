@@ -111,3 +111,27 @@ def test_a_failed_email_waits_and_is_tried_again(pin_client, mail, monkeypatch):
     sync_one(pin_client)
     box = pin_client.get("/v1/owner/outbox", headers=auth(pin_client)).json()
     assert box[0]["status"] == "pending" and box[0]["attempts"] == 1 and "mail server down" in box[0]["error"]
+
+
+def test_the_daily_summary_goes_once_a_day_after_the_chosen_hour(pin_client, mail):
+    from datetime import datetime, timezone
+
+    from app import daily
+    h = auth(pin_client)
+    pin_client.patch("/v1/owner/settings", json={"email": "owner@hollies.example", "daily_summary": True, "daily_hour": 19}, headers=h)
+    sync_one(pin_client)   # an alert today
+    database = pin_client.app.state.db
+    before = datetime(2026, 12, 14, 16, 30, tzinfo=timezone.utc)   # 18:30 in Harare
+    after = datetime(2026, 12, 14, 17, 5, tzinfo=timezone.utc)     # 19:05
+    assert daily.queue_if_due(database, before) is False
+    assert daily.queue_if_due(database, after) is True
+    assert daily.queue_if_due(database, after) is False            # not twice the same day
+    with database.sessions() as s:
+        subject, html, _ = daily.build(s, after)
+    assert subject.startswith("Zayn daily summary, Mon 14 Dec") and "Open the dashboard" in html
+
+
+def test_the_daily_summary_is_off_until_chosen(pin_client):
+    from app import daily
+    pin_client.patch("/v1/owner/settings", json={"email": "owner@hollies.example"}, headers=auth(pin_client))
+    assert daily.queue_if_due(pin_client.app.state.db) is False
