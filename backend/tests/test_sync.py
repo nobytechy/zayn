@@ -250,3 +250,26 @@ def test_the_dashboard_shows_which_staff_were_told(client):
     assert [t["user"] for t in told] == ["rudo"] and told[0]["version"] == 1
     report = client.get("/v1/owner/sessions/s1", headers=o).json()
     assert report["staff_told"] is None   # the session's user ("user") hasn't been told
+
+
+def test_the_owner_records_decisions_on_an_alert_as_a_history(client):
+    pc = pair(client)
+    j = Journal()
+    a_session(j)
+    client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.26.0", "entries": j.lines}, headers=pc)
+    o = owner(client)
+    alert = client.get("/v1/owner/events", headers=o).json()[0]
+    assert alert["outcome"] is None and not alert["seen"]
+
+    url = f"/v1/owner/events/{alert['id']}/notes"
+    assert client.post(url, json={"outcome": "note", "note": "  "}, headers=o).status_code == 400
+    assert client.post(url, json={"outcome": "approved"}, headers=o).status_code == 422
+    client.post(url, json={"outcome": "checking", "note": "Asked Rudo"}, headers=o)
+    client.post(url, json={"outcome": "note", "note": "Rudo away until Friday"}, headers=o)
+    r = client.post(url, json={"outcome": "explained", "note": "Approved raise"}, headers=o).json()
+    assert r["outcome"] == "explained" and [n["outcome"] for n in r["notes"]] == ["checking", "note", "explained"]
+
+    alert = client.get("/v1/owner/events", headers=o).json()[0]
+    assert alert["seen"] and alert["outcome"] == "explained"
+    report = client.get("/v1/owner/sessions/s1", headers=o).json()
+    assert report["alerts"][0]["notes"][0]["note"] == "Asked Rudo"

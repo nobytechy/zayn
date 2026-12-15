@@ -9,10 +9,13 @@ export interface Overview {
   headline: string; alerts: number; reviews: number; pcs: number; pcs_online: number;
   pcs_silent: Device[]; sessions_7d: number; changes_7d: number; entries_7d: number;
 }
+export type Outcome = "explained" | "checking" | "fixed" | "note";
+export interface Note { id: number; at: string; outcome: Outcome; note: string }
 export interface Event {
   id: number; at: string; level: Level; kind: string; title: string; detail: string;
-  session_id: string | null; seen: boolean; pc: string;
+  session_id: string | null; seen: boolean; pc: string; notes: Note[]; outcome: Outcome | null;
 }
+export interface SessionAlert { id: number; level: Level; title: string; seen: boolean; notes: Note[]; outcome: Outcome | null }
 export interface Session {
   id: string; workbook: string; workbook_id: string; pc: string; branch: string; user: string;
   opened_at: string; closed_at: string | null; level: Level; findings: number; new_entries: number;
@@ -29,6 +32,7 @@ export interface TimelineItem {
 export interface ReportDetail extends Session {
   report: string; path: string; machine: string; items: Finding[]; items_more: number; notes: string[];
   timeline: TimelineItem[]; timeline_more: boolean; staff_told: Told | null;
+  alerts: SessionAlert[];
 }
 export interface Told { user: string; at: string; version: number }
 export interface Device {
@@ -86,6 +90,8 @@ export const api = {
   overview: () => call<Overview>("/v1/owner/overview"),
   events: (unseen = false) => call<Event[]>(`/v1/owner/events?days=90${unseen ? "&unseen=true" : ""}`),
   seen: (id: number) => call(`/v1/owner/events/${id}/seen`, { method: "POST" }),
+  addNote: (id: number, outcome: Outcome, note: string) =>
+    call<{ notes: Note[]; outcome: Outcome | null }>(`/v1/owner/events/${id}/notes`, { method: "POST", body: JSON.stringify({ outcome, note }) }),
   sessions: (f: { level?: string; device?: string; workbook_id?: string; days?: number; q?: string }) => {
     const p = new URLSearchParams();
     Object.entries(f).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));

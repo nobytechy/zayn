@@ -133,3 +133,14 @@ class StaffNotice(Base):
     user: Mapped[str] = mapped_column(String(120))
     version: Mapped[int] = mapped_column(Integer)
     acknowledged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EventNote(Base):
+    """The owner's decision on an alert, with a note: a history, never overwritten
+    ("Being checked" on Monday, "Explained: approved raise" on Tuesday)."""
+    __tablename__ = "event_notes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    outcome: Mapped[str] = mapped_column(String(20))      # explained / checking / fixed / note
+    note: Mapped[str] = mapped_column(Text, default="")

@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .account import owner
-from .models import Device, Event, JournalEntry, StaffNotice, WorkSession, now
+from .models import Device, Event, EventNote, JournalEntry, StaffNotice, WorkSession, now
 from .reports import TIMELINE_MAX, parse_report, timeline
 from .sync import _aware, db, new_pairing_code
 
@@ -67,9 +67,48 @@ def events(level: str | None = None, unseen: bool = False, days: int = 30, s: Se
     if unseen:
         q = q.where(Event.seen.is_(False))
     devices = {d.id: d for d in s.scalars(select(Device)).all()}
+    rows = s.scalars(q).all()
+    notes = _notes(s, [e.id for e in rows])
     return [{"id": e.id, "at": _aware(e.at).isoformat(), "level": e.level, "kind": e.kind, "title": e.title, "detail": e.detail,
-             "session_id": e.session_id, "seen": e.seen, "pc": devices[e.device_id].name if e.device_id in devices else ""}
-            for e in s.scalars(q).all()]
+             "session_id": e.session_id, "seen": e.seen, "pc": devices[e.device_id].name if e.device_id in devices else "",
+             "notes": notes.get(e.id, []), "outcome": _outcome(notes.get(e.id, []))}
+            for e in rows]
+
+
+OUTCOMES = {"explained": "Explained", "checking": "Being checked", "fixed": "Mistake fixed", "note": "Note"}
+
+
+def _notes(s: Session, event_ids: list[int]) -> dict[int, list[dict]]:
+    out: dict[int, list[dict]] = defaultdict(list)
+    if event_ids:
+        for n in s.scalars(select(EventNote).where(EventNote.event_id.in_(event_ids)).order_by(EventNote.at, EventNote.id)).all():
+            out[n.event_id].append({"id": n.id, "at": _aware(n.at).isoformat(), "outcome": n.outcome, "note": n.note})
+    return out
+
+
+def _outcome(notes: list[dict]) -> str | None:
+    """The latest decision; a plain note doesn't change it."""
+    decided = [n["outcome"] for n in notes if n["outcome"] != "note"]
+    return decided[-1] if decided else None
+
+
+class NoteIn(BaseModel):
+    outcome: str = Field(pattern="^(explained|checking|fixed|note)$")
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post("/events/{event_id}/notes", dependencies=[Depends(owner)])
+def add_note(event_id: int, body: NoteIn, s: Session = Depends(db)):
+    e = s.get(Event, event_id)
+    if e is None:
+        raise HTTPException(404, "Not found.")
+    if body.outcome == "note" and not body.note.strip():
+        raise HTTPException(400, "Write a note, or choose a decision.")
+    s.add(EventNote(event_id=e.id, outcome=body.outcome, note=body.note.strip()))
+    e.seen = True   # deciding means it was looked at
+    s.commit()
+    notes = _notes(s, [e.id])[e.id]
+    return {"notes": notes, "outcome": _outcome(notes)}
 
 
 @router.post("/events/{event_id}/seen", dependencies=[Depends(owner)])
@@ -116,9 +155,13 @@ def session(session_id: str, s: Session = Depends(db)):
     entries = s.scalars(select(JournalEntry).where(JournalEntry.session == session_id, JournalEntry.device_id == w.device_id)
                         .order_by(JournalEntry.epoch, JournalEntry.seq).limit(TIMELINE_MAX + 1)).all()
     told = next((t for t in _told(s).get(w.device_id, []) if t["user"] == w.user), None)
+    alerts = s.scalars(select(Event).where(Event.session_id == session_id).order_by(Event.at)).all()
+    notes = _notes(s, [e.id for e in alerts])
+    decisions = [{"id": e.id, "level": e.level, "title": e.title, "seen": e.seen, "notes": notes.get(e.id, []),
+                  "outcome": _outcome(notes.get(e.id, []))} for e in alerts]
     return {**_session_view(w, devices), "report": w.report, "path": w.path, "machine": w.machine,
             **parse_report(w.report), "timeline": timeline(entries[:TIMELINE_MAX]),
-            "timeline_more": len(entries) > TIMELINE_MAX, "staff_told": told}
+            "timeline_more": len(entries) > TIMELINE_MAX, "staff_told": told, "alerts": decisions}
 
 
 def _told(s: Session) -> dict[str, list[dict]]:

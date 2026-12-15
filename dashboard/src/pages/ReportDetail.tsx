@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { api, clock, dayTime, duration, plural } from "../api";
 import type { Finding, ReportDetail as Detail, TimelineItem } from "../api";
 import { Icon } from "../components/Icon";
+import { Decision } from "../components/Decision";
 import { Badge, Card, Change, Empty, Loading, Pct, Problem } from "../components/ui";
 import { useAuth, useData } from "../lib/data";
 import { useNotices } from "../layout/Shell";
@@ -82,6 +83,13 @@ function Report({ r }: { r: Detail }) {
           )}
         </Card>
       )}
+
+      {r.alerts.filter((a) => a.level !== "Info").map((a) => (
+        <Card key={a.id} title="Your decision" className="decision-card">
+          <p className="muted small">{a.title}</p>
+          <Decision eventId={a.id} notes={a.notes} onSaved={notices.reload} />
+        </Card>
+      ))}
 
       <Timeline items={r.timeline} more={r.timeline_more} open={!r.closed_at} />
 

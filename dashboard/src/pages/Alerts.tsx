@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ago, api, dayTime } from "../api";
 import type { Event } from "../api";
 import { Icon } from "../components/Icon";
+import { Decision, OutcomeTag } from "../components/Decision";
 import { Badge, Card, Empty, Loading, PageHeader, Problem } from "../components/ui";
 import { useAuth, useData } from "../lib/data";
 import { useNotices } from "../layout/Shell";
@@ -43,15 +44,26 @@ export default function Alerts() {
                 <div className="alert-main">
                   <b>{e.title}</b>
                   <small>{e.pc} · {dayTime(e.at)} · {ago(e.at)}</small>
+                  {(e.outcome || e.seen) && (
+                    <span className="alert-outcome">
+                      <OutcomeTag outcome={e.outcome} />
+                      {e.notes.length > 0 && e.notes[e.notes.length - 1].note && <em>“{e.notes[e.notes.length - 1].note}”</em>}
+                    </span>
+                  )}
                 </div>
                 <div className="alert-actions">
                   {e.session_id
                     ? <Link className="button small" to={`/reports/${e.session_id}`}>Open report</Link>
-                    : e.detail && <button className="small" onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? "Hide" : "Details"}</button>}
+                    : <button className="small" onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? "Hide" : "Details"}</button>}
                   {!e.seen && <button className="small primary" onClick={() => seen(e)}><Icon name="check" size={16} /> Seen</button>}
                 </div>
               </div>
-              {open === e.id && <pre className="raw">{e.detail}</pre>}
+              {open === e.id && (
+                <div className="alert-open">
+                  {e.detail && <pre className="raw">{e.detail}</pre>}
+                  <Decision eventId={e.id} notes={e.notes} onSaved={refresh} />
+                </div>
+              )}
             </li>
           ))}
         </ul>
