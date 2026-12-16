@@ -37,6 +37,18 @@ public sealed class AddIn : IExcelAddIn
         {
             Log.DeleteOldFiles();
 
+            // Office host processes (Excel) don't turn on modern TLS by default, so every HTTPS call
+            // to the cloud (pair, sync, update, AI) fails with "Could not create SSL/TLS secure
+            // channel" until we enable TLS 1.2 ourselves. This one line fixes all of them.
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Couldn't raise the TLS version; secure connections may fail", ex);
+            }
+
             // The first line of every session: what's running, where. When a client sends a
             // log, this line answers "which version, which Excel, which Windows" instantly.
             Log.Info(
