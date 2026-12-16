@@ -48,9 +48,16 @@ internal static class Assistant
     private static string? _details;
     private static int _hintsGiven;
 
-    public const string Greeting =
-        "Hi, I'm Zayn. Ask me anything about this sheet, in your own words.\n" +
-        "> Nothing in your sheet changes unless you say yes. Tap a suggestion above to start.";
+    /// <summary>Short, friendly, and tied to the time of day. The product face: an analyst assistant.</summary>
+    public static string Greeting
+    {
+        get
+        {
+            var hour = DateTime.Now.Hour;
+            var part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+            return $"Good {part} — I'm Zayn, your data analyst assistant. Ask me anything about this sheet.";
+        }
+    }
 
     /// <summary>Quick buttons for the sheet last read (updated with every answer).</summary>
     public static IReadOnlyList<string> CurrentSuggestions { get; private set; } = Suggestions.For(null, null);

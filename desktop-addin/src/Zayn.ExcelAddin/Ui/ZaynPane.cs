@@ -77,8 +77,13 @@ public sealed class ZaynPane : UserControl
             Font = new Font(Brand.FontFamily, 9.5f),
             Cursor = Cursors.IBeam,
         };
+        // Hide the grey prompt the moment the box is clicked or focused, so the blinking cursor
+        // shows straight away in the empty box (otherwise the overlay hid it and a click looked dead).
         _placeholder.Click += (_, _) => _input.Focus();
-        _input.TextChanged += (_, _) => _placeholder.Visible = _input.TextLength == 0;
+        void SyncPlaceholder() => _placeholder.Visible = _input.TextLength == 0 && !_input.Focused;
+        _input.TextChanged += (_, _) => SyncPlaceholder();
+        _input.GotFocus += (_, _) => SyncPlaceholder();
+        _input.LostFocus += (_, _) => SyncPlaceholder();
 
         // The input sits in a rounded, bordered box, like modern chat apps.
         var inputBox = new RoundedPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 8, 6) };
