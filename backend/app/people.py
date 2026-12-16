@@ -10,12 +10,13 @@ from collections import defaultdict
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .account import owner
 from .mailer import _zone
-from .models import Device, Event, JournalEntry, Rule, StaffNotice, WorkSession, now
+from .models import Device, Event, JournalEntry, PolicySignoff, Rule, WorkSession, now
 from .sync import _aware, db
 
 router = APIRouter(prefix="/v1/owner")
@@ -77,13 +78,29 @@ def staff(days: int = 30, s: Session = Depends(db)):
     levels: dict[str, list[str]] = defaultdict(list)
     for e in events:
         levels[e.session_id].append(e.level)
-    told = {n.user for n in s.scalars(select(StaffNotice)).all()}
+    signed = {p.user: _aware(p.signed_at).isoformat() for p in s.scalars(select(PolicySignoff)).all()}
     rows: dict[str, dict] = defaultdict(_blank)
     for w in sessions:
         _add(rows[w.user or "(unknown)"], w, devices.get(w.device_id), levels[w.id], edits[w.id], late[w.id])
-    out = [{"user": u, "told": u in told, **_finish(r)} for u, r in rows.items()]
+    out = [{"user": u, "signed": u in signed, "signed_at": signed.get(u), **_finish(r)} for u, r in rows.items()]
     out.sort(key=lambda r: (-r["alerts"], -r["after_hours"], -r["changes"], r["user"]))
     return {"hours": {"from": hours[0], "to": hours[1], "days_off": hours[2]}, "staff": out}
+
+
+class Signoff(BaseModel):
+    signed: bool
+
+
+@router.post("/staff/{user}/signoff", dependencies=[Depends(owner)])
+def set_signoff(user: str, body: Signoff, s: Session = Depends(db)):
+    """The owner records (or clears) that this staff member signed the monitoring policy."""
+    row = s.scalar(select(PolicySignoff).where(PolicySignoff.user == user))
+    if body.signed and row is None:
+        s.add(PolicySignoff(user=user))
+    elif not body.signed and row is not None:
+        s.delete(row)
+    s.commit()
+    return {"user": user, "signed": body.signed}
 
 
 @router.get("/branches", dependencies=[Depends(owner)])

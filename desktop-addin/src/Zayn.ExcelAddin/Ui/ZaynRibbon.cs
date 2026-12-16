@@ -53,7 +53,6 @@ public sealed class ZaynRibbon : ExcelRibbon
             <button id='protectCells' label='Protect selected cells…' onAction='OnProtectCells' />
             <button id='workbookInfo' label='About this workbook' onAction='OnWorkbookInfo' />
             <button id='checkRecords' label='Check Zayn&apos;s records' onAction='OnCheckRecords' />
-            <button id='notice' label='What Zayn records' onAction='OnNotice' />
             <button id='connect' label='Connect to the owner&apos;s dashboard…' onAction='OnConnect' />
             <button id='syncNow' label='Send to the dashboard now' onAction='OnSyncNow' />
             <menuSeparator id='helpSep2' />
@@ -258,7 +257,6 @@ public sealed class ZaynRibbon : ExcelRibbon
         Show(Evidence.Sync.Message(Evidence.Sync.RunOnce()));
     }
 
-    public void OnNotice(IRibbonControl control) => StaffNotice.ShowAgain();
 
     public void OnConnect(IRibbonControl control)
     {

@@ -238,18 +238,22 @@ def test_on_the_internet_only_connected_pcs_may_use_the_brain(client, monkeypatc
     assert client.post("/v1/brain", json=question).status_code == 200
 
 
-def test_the_dashboard_shows_which_staff_were_told(client):
+def test_the_owner_records_who_signed_the_monitoring_policy(client):
     pc = pair(client)
     j = Journal()
-    j.add(type="notice-acknowledged", user="rudo", machine="MSASA-TILL", version=1)
-    j.add(type="notice-acknowledged", user="rudo", machine="MSASA-TILL", version=1)   # twice: counted once
     a_session(j)
     client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.26.0", "entries": j.lines}, headers=pc)
     o = owner(client)
-    told = client.get("/v1/owner/devices", headers=o).json()[0]["staff_told"]
-    assert [t["user"] for t in told] == ["rudo"] and told[0]["version"] == 1
-    report = client.get("/v1/owner/sessions/s1", headers=o).json()
-    assert report["staff_told"] is None   # the session's user ("user") hasn't been told
+    assert client.get("/v1/owner/sessions/s1", headers=o).json()["policy_signed"] is None
+    assert client.get("/v1/owner/staff", headers=o).json()["staff"][0]["signed"] is False
+
+    client.post("/v1/owner/staff/clerk/signoff", json={"signed": True}, headers=o)
+    assert client.get("/v1/owner/sessions/s1", headers=o).json()["policy_signed"]   # a date now
+    row = client.get("/v1/owner/staff", headers=o).json()["staff"][0]
+    assert row["signed"] is True and row["signed_at"]
+
+    client.post("/v1/owner/staff/clerk/signoff", json={"signed": False}, headers=o)   # can be cleared
+    assert client.get("/v1/owner/staff", headers=o).json()["staff"][0]["signed"] is False
 
 
 def test_the_owner_records_decisions_on_an_alert_as_a_history(client):
@@ -278,7 +282,6 @@ def test_the_owner_records_decisions_on_an_alert_as_a_history(client):
 def test_staff_and_branches_add_up(client):
     pc = pair(client, branch="Msasa")
     j = Journal()
-    j.add(type="notice-acknowledged", user="clerk", machine="MSASA-TILL", version=1)
     a_session(j, session="s1")
     a_session(j, session="s2", level="Review", workbook="Stock.xlsx")
     client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.26.0", "entries": j.lines}, headers=pc)
@@ -286,7 +289,7 @@ def test_staff_and_branches_add_up(client):
 
     staff = client.get("/v1/owner/staff", headers=o).json()
     clerk = staff["staff"][0]
-    assert (clerk["user"], clerk["sessions"], clerk["alerts"], clerk["reviews"], clerk["workbooks"], clerk["told"]) == ("clerk", 2, 1, 1, 1, True)
+    assert (clerk["user"], clerk["sessions"], clerk["alerts"], clerk["reviews"], clerk["workbooks"], clerk["signed"]) == ("clerk", 2, 1, 1, 1, False)
     assert clerk["edits"] == 2 and staff["hours"] == {"from": 7, "to": 22, "days_off": []}
 
     branch = client.get("/v1/owner/branches", headers=o).json()["branches"][0]

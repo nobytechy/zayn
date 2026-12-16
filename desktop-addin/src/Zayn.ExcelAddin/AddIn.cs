@@ -50,7 +50,6 @@ public sealed class AddIn : IExcelAddIn
             // Start watching once Excel is fully ready (QueueAsMacro), not inside AutoOpen,
             // where Excel may still be starting and COM calls can fail.
             ExcelAsyncUtil.QueueAsMacro(StartWatcher);
-            ExcelAsyncUtil.QueueAsMacro(StaffNotice.ShowIfNeeded);   // once per Windows account: staff are told
         }
         catch (Exception ex)
         {

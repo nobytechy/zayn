@@ -167,3 +167,13 @@ class Rule(Base):
     level: Mapped[str] = mapped_column(String(10), default="Alert")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class PolicySignoff(Base):
+    """The owner recorded that a staff member signed the device/monitoring policy.
+    Keyed by the Windows account name, so it follows the person across PCs and branches."""
+    __tablename__ = "policy_signoffs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user: Mapped[str] = mapped_column(String(120), unique=True)
+    signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -31,13 +31,12 @@ export interface TimelineItem {
 }
 export interface ReportDetail extends Session {
   report: string; path: string; machine: string; items: Finding[]; items_more: number; notes: string[];
-  timeline: TimelineItem[]; timeline_more: boolean; staff_told: Told | null;
+  timeline: TimelineItem[]; timeline_more: boolean; policy_signed: string | null;
   alerts: SessionAlert[]; rule_hits: RuleHit[];
 }
-export interface Told { user: string; at: string; version: number }
 export interface Device {
   id: string; name: string; branch: string; machine: string; user: string; version: string;
-  active: boolean; online: boolean; last_seen: string | null; records: number; staff_told: Told[];
+  active: boolean; online: boolean; last_seen: string | null; records: number;
 }
 export interface Workbook {
   workbook_id: string; name: string; other_names: string[]; pcs: string[];
@@ -62,7 +61,7 @@ interface Tally {
   sessions: number; workbooks: number; changes: number; entries: number; alerts: number; reviews: number;
   edits: number; after_hours: number; pcs: string[]; last: string | null;
 }
-export interface StaffRow extends Tally { user: string; told: boolean }
+export interface StaffRow extends Tally { user: string; signed: boolean; signed_at: string | null }
 export interface BranchRow extends Tally { branch: string; staff: number }
 export interface Hours { from: number; to: number; days_off: number[] }
 
@@ -130,6 +129,7 @@ export const api = {
   outbox: () => call<OutboxItem[]>("/v1/owner/outbox"),
   rules: () => call<Rule[]>("/v1/owner/rules"),
   staff: (days: number) => call<{ hours: Hours; staff: StaffRow[] }>(`/v1/owner/staff?days=${days}`),
+  signoff: (user: string, signed: boolean) => call(`/v1/owner/staff/${encodeURIComponent(user)}/signoff`, { method: "POST", body: JSON.stringify({ signed }) }),
   branches: (days: number) => call<{ hours: Hours; branches: BranchRow[] }>(`/v1/owner/branches?days=${days}`),
   addRule: (rule: RuleIn) => call<Rule>("/v1/owner/rules", { method: "POST", body: JSON.stringify(rule) }),
   switchRule: (id: number, active: boolean) => call<Rule>(`/v1/owner/rules/${id}`, { method: "PATCH", body: JSON.stringify({ active }) }),

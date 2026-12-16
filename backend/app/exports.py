@@ -139,7 +139,7 @@ def report_xlsx(session_id: str, s: Session = Depends(db)):
     facts = [["Workbook", r["workbook"]], ["File", r["path"]], ["Result", r["level"]], ["Opened", _local(r["opened_at"])],
              ["Closed", _local(r["closed_at"]) or "Still open"], ["Windows user", r["user"]],
              ["PC", f'{r["pc"]}{" · " + r["branch"] if r["branch"] else ""}'], ["Saved", r["save_status"]],
-             ["Told about Zayn", _local(r["staff_told"]["at"]) if r["staff_told"] else "Not recorded"]]
+             ["Policy signed", _local(r["policy_signed"]) if r["policy_signed"] else "Not recorded"]]
     facts += [["Note", i["text"]] for i in r["items"]]
     facts += [["Your rule", f'{h["rule"]} ({h["count"]})'] for h in r["rule_hits"]]
     _sheet(wb, "Report", ["", ""], facts, [22, 90], first=True)
@@ -192,7 +192,7 @@ def report_pdf(session_id: str, s: Session = Depends(db)):
     ]
     facts = [["Opened", when(r["opened_at"])], ["Closed", when(r["closed_at"])], ["Windows user", r["user"] or "-"],
              ["PC", f'{r["pc"]}{" - " + r["branch"] if r["branch"] else ""}'], ["Saved", (r["save_status"] or "-").capitalize()],
-             ["Told about Zayn", when(r["staff_told"]["at"]) if r["staff_told"] else "Not recorded"], ["File", r["path"] or "-"]]
+             ["Policy signed", when(r["policy_signed"]) if r["policy_signed"] else "Not recorded"], ["File", r["path"] or "-"]]
     t = Table([[P(k, small), P(v)] for k, v in facts], colWidths=[34 * mm, 140 * mm])
     t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.5, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
                            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))

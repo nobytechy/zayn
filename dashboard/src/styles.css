@@ -555,3 +555,9 @@ select { width: auto; cursor: pointer; }
 .download { display: inline-flex; flex-direction: column; gap: 2px; }
 .download small { font-size: 0.75rem; }
 @media (max-width: 719px) { .report-hero-actions .download, .report-hero-actions .download button { width: 100%; } }
+
+/* ── policy sign-off chip ── */
+.link-chip { min-height: 30px; padding: 3px 12px; border-radius: 99px; font-size: 0.82rem; font-weight: 600; }
+.link-chip.signed { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.link-chip.mark { color: var(--review); border-color: #f0dcae; }
+.link-chip.mark:hover { background: var(--review-soft); }

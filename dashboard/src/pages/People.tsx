@@ -1,11 +1,11 @@
 // Staff and branches: who and where, over a period. Each row opens the matching reports.
 import { useNavigate } from "react-router";
 import { useState } from "react";
-import { ago, api } from "../api";
+import { ago, api, dayTime } from "../api";
 import type { Hours } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, PageHeader, Problem } from "../components/ui";
-import { useData } from "../lib/data";
+import { useAuth, useData } from "../lib/data";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hoursText = (h: Hours) =>
@@ -31,10 +31,16 @@ function Bar({ value, max, tone }: { value: number; max: number; tone: "alert" |
 
 export function Staff() {
   const navigate = useNavigate();
+  const { guard } = useAuth();
   const [days, setDays] = useState(30);
-  const { data, error } = useData(() => api.staff(days), [days]);
+  const { data, error, reload } = useData(() => api.staff(days), [days]);
   const rows = data?.staff ?? [];
   const max = (k: "alerts" | "after_hours") => Math.max(0, ...rows.map((r) => r[k]));
+  const sign = async (user: string, signed: boolean, e: React.MouseEvent) => {
+    e.stopPropagation();   // don't open the reports while recording the sign-off
+    await guard(api.signoff(user, signed)).catch(() => undefined);
+    reload();
+  };
 
   return (
     <>
@@ -47,13 +53,18 @@ export function Staff() {
         {rows.length > 0 && (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Staff</th><th>Told?</th><th>PCs</th><th>Sessions</th><th>Changes</th><th>Alerts</th><th>Reviews</th><th>After hours</th><th>Last active</th><th /></tr></thead>
+              <thead><tr><th>Staff</th><th>Policy signed</th><th>PCs</th><th>Sessions</th><th>Changes</th><th>Alerts</th><th>Reviews</th><th>After hours</th><th>Last active</th><th /></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.user} tabIndex={0} onClick={() => navigate(`/reports?user=${encodeURIComponent(r.user)}&days=${days}`)}
                     onKeyDown={(e) => e.key === "Enter" && navigate(`/reports?user=${encodeURIComponent(r.user)}&days=${days}`)}>
                     <td data-label="Staff"><b>{r.user}</b></td>
-                    <td data-label="Told?">{r.told ? <span className="told"><Icon name="check" size={14} /> Yes</span> : <span className="not-told">Not yet</span>}</td>
+                    <td data-label="Policy signed">
+                      {r.signed
+                        ? <button className="link-chip signed" title={r.signed_at ? `Signed ${dayTime(r.signed_at)} — click to undo` : "Click to undo"}
+                            onClick={(e) => sign(r.user, false, e)}><Icon name="check" size={14} /> Signed</button>
+                        : <button className="link-chip mark" onClick={(e) => sign(r.user, true, e)}>Mark signed</button>}
+                    </td>
                     <td data-label="PCs">{r.pcs.join(", ")}</td>
                     <td data-label="Sessions">{r.sessions} <small className="muted">· {r.workbooks} {r.workbooks === 1 ? "workbook" : "workbooks"}</small></td>
                     <td data-label="Changes">{r.changes}</td>

@@ -59,8 +59,8 @@ function Report({ r }: { r: Detail }) {
         <Fact icon="spark" label="Time open" value={duration(r.opened_at, r.closed_at) + (r.closed_at ? "" : " so far")} />
         <Fact icon="user" label="Windows user" value={r.user || "—"} />
         <Fact icon="pc" label="PC" value={`${r.pc}${r.branch ? ` · ${r.branch}` : ""}`} />
-        <Fact icon="check" label="Told about Zayn?" value={r.staff_told ? `Yes, ${dayTime(r.staff_told.at)}` : "Not recorded"}
-          tone={r.staff_told ? "" : "warn"} />
+        <Fact icon="check" label="Policy signed?" value={r.policy_signed ? `Yes, ${dayTime(r.policy_signed)}` : "Not recorded"}
+          tone={r.policy_signed ? "" : "warn"} />
         <Fact icon="save" label="Saved?" value={r.closed_at ? capital(r.save_status) || "—" : "Not yet closed"}
           tone={/without|not saved/i.test(r.save_status) ? "warn" : ""} />
       </dl>

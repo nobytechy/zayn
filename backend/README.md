@@ -42,6 +42,7 @@ python -m pytest -q
 ## Sync and the owner's dashboard
 
 Putting it online (Supabase + Render + Netlify): see `docs/deploy.md`.
+Staff monitoring is disclosed through a signed policy, not an in-app popup: see `docs/monitoring-policy.md`.
 
 The same backend receives the PCs' journals and serves the dashboard (see `dashboard/README.md`).
 

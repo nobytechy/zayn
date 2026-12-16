@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router";
-import { ago, api, dayTime } from "../api";
+import { ago, api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, PageHeader, Problem } from "../components/ui";
 import { useData } from "../lib/data";
@@ -20,7 +20,7 @@ export default function Pcs() {
         {data && data.length > 0 && (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Status</th><th>PC</th><th>Branch</th><th>Windows user</th><th>Last seen</th><th>Staff told</th><th>Zayn</th><th>Records</th><th /></tr></thead>
+              <thead><tr><th>Status</th><th>PC</th><th>Branch</th><th>Windows user</th><th>Last seen</th><th>Zayn</th><th>Records</th><th /></tr></thead>
               <tbody>
                 {data.map((d) => (
                   <tr key={d.id} className={d.active ? "" : "dim"} onClick={() => navigate(`/pcs/${d.id}`)} tabIndex={0}
@@ -33,11 +33,6 @@ export default function Pcs() {
                     <td data-label="Branch">{d.branch || "—"}</td>
                     <td data-label="Windows user">{d.user}</td>
                     <td data-label="Last seen">{ago(d.last_seen)}</td>
-                    <td data-label="Staff told" title={d.staff_told.map((t) => `${t.user}: ${dayTime(t.at)}`).join("\n")}>
-                      {d.staff_told.length
-                        ? <span className="told"><Icon name="check" size={14} /> {d.staff_told.map((t) => t.user).join(", ")}</span>
-                        : <span className="not-told">Not yet</span>}
-                    </td>
                     <td data-label="Zayn">{d.version}</td>
                     <td data-label="Records">{d.records.toLocaleString()}</td>
                     <td className="go"><Link to={`/pcs/${d.id}`} aria-label={`Edit ${d.name}`}><Icon name="edit" size={16} /></Link></td>

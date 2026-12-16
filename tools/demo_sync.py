@@ -81,8 +81,6 @@ def main() -> None:
     msasa, cbd, avondale = Pc("MSASA-TILL", "rudo"), Pc("CBD-OFFICE", "tendai"), Pc("AVONDALE-BAR", "chipo")
     for pc in (msasa, cbd, avondale):
         pc.write(day(6, 7), type="zayn-start", version="0.26.0")
-        if pc is not avondale:   # Avondale's clerk hasn't clicked "I understand" yet: the dashboard shows it
-            pc.write(day(6, 7), type="notice-acknowledged", user=pc.user, machine=pc.name, version=1)
 
     for n in range(6, -1, -1):
         msasa.session(day(n, 8), "Msasa daily sales.xlsx", sales, "Info", 0, 18 + n,
@@ -133,6 +131,9 @@ def main() -> None:
         answer = api.post("/v1/sync", json={"epoch": pc.lines[0]["hash"], "version": "0.25.0", "user": pc.user,
                                             "machine": pc.name, "entries": pc.lines}, headers=device).json()
         print(f"{pc.name}: {answer['accepted_through']} records synced" + (f" (problem: {answer['problem']})" if answer["problem"] else ""))
+
+    for name in ("rudo", "tendai"):   # signed the policy; chipo hasn't yet, so the dashboard flags it
+        api.post(f"/v1/owner/staff/{name}/signoff", json={"signed": True}, headers=owner)
     print("Done. Open the dashboard and log in.")
 
 
