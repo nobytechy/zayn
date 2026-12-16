@@ -37,6 +37,8 @@ export interface ReportDetail extends Session {
 export interface Device {
   id: string; name: string; branch: string; machine: string; user: string; version: string;
   active: boolean; online: boolean; last_seen: string | null; records: number;
+  health_ok: boolean | null; last_error: string; behind: boolean; latest_version: string;
+  updating_to: string | null; attention: boolean;
 }
 export interface Workbook {
   workbook_id: string; name: string; other_names: string[]; pcs: string[];
@@ -64,6 +66,8 @@ interface Tally {
 export interface StaffRow extends Tally { user: string; signed: boolean; signed_at: string | null }
 export interface BranchRow extends Tally { branch: string; staff: number }
 export interface Hours { from: number; to: number; days_off: number[] }
+
+export interface Release { version: string; sha256: string; size: number; notes: string; uploaded_at: string; is_latest: boolean }
 
 export class LoggedOut extends Error {}
 
@@ -110,6 +114,21 @@ export async function download(path: string, fallbackName: string): Promise<void
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** Uploads a new add-in build (multipart). Signed in; the browser sets the form boundary itself. */
+export async function uploadRelease(file: File, version: string, notes: string): Promise<Release> {
+  const form = new FormData();
+  form.append("version", version);
+  form.append("notes", notes);
+  form.append("file", file);
+  const response = await fetch(`${BASE}/v1/owner/release`, {
+    method: "POST", headers: { Authorization: `Bearer ${auth.get() ?? ""}` }, body: form,
+  });
+  if (response.status === 401) { auth.clear(); throw new LoggedOut(); }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail ?? `Upload failed (${response.status}).`);
+  return body as Release;
+}
+
 export const api = {
   /** Signs in; true when the owner still uses the first PIN from the server and should choose their own. */
   login: async (pin: string) => {
@@ -127,6 +146,8 @@ export const api = {
   testSummary: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-summary", { method: "POST" }),
   testEmail: () => call<{ ok: boolean; to: string }>("/v1/owner/settings/test-email", { method: "POST" }),
   outbox: () => call<OutboxItem[]>("/v1/owner/outbox"),
+  releases: () => call<Release[]>("/v1/owner/releases"),
+  deleteRelease: (version: string) => call(`/v1/owner/release/${encodeURIComponent(version)}`, { method: "DELETE" }),
   rules: () => call<Rule[]>("/v1/owner/rules"),
   staff: (days: number) => call<{ hours: Hours; staff: StaffRow[] }>(`/v1/owner/staff?days=${days}`),
   signoff: (user: string, signed: boolean) => call(`/v1/owner/staff/${encodeURIComponent(user)}/signoff`, { method: "POST", body: JSON.stringify({ signed }) }),

@@ -81,11 +81,18 @@ class Line(BaseModel):
     hash: str = Field(min_length=64, max_length=64)
 
 
+class Health(BaseModel):
+    ok: bool = True
+    last_error: str = Field(default="", max_length=300)
+    updated_to: str = Field(default="", max_length=30)   # a staged update waiting for Excel to close
+
+
 class SyncRequest(BaseModel):
     epoch: str = Field(max_length=64)       # signature of the chain's first entry
     version: str = Field(default="", max_length=30)
     machine: str = Field(default="", max_length=100)
     user: str = Field(default="", max_length=100)
+    health: Health | None = None
     entries: list[Line] = Field(default_factory=list, max_length=MAX_BATCH)
 
 
@@ -93,6 +100,7 @@ class SyncAnswer(BaseModel):
     accepted_through: int
     expected_seq: int
     problem: str | None = None
+    latest_version: str | None = None   # the newest build on the server, so the PC can update itself
 
 
 @router.post("/v1/sync", response_model=SyncAnswer)
@@ -101,6 +109,10 @@ def sync(body: SyncRequest, request: Request, background: BackgroundTasks, devic
     device.last_seen = now()                    # every sync is also a heartbeat
     device.version = body.version or device.version
     device.user = body.user or device.user
+    if body.health is not None:
+        device.health = {"ok": body.health.ok, "last_error": body.health.last_error,
+                         "at": now().isoformat()}
+        device.updated_to = body.health.updated_to or device.updated_to
     key = security.journal_key(device.journal_key)
     problem: str | None = None
 
@@ -145,7 +157,10 @@ def sync(body: SyncRequest, request: Request, background: BackgroundTasks, devic
     s.commit()
     if problem:
         log.warning("sync from %s stopped: %s", device.id, problem)
-    return SyncAnswer(accepted_through=device.head_seq, expected_seq=device.head_seq + 1, problem=problem)
+    from .updates import latest
+    newest = latest(s)
+    return SyncAnswer(accepted_through=device.head_seq, expected_seq=device.head_seq + 1, problem=problem,
+                      latest_version=newest.version if newest else None)
 
 
 def _apply(s: Session, device: Device, f: dict) -> None:

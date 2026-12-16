@@ -50,6 +50,7 @@ public sealed class AddIn : IExcelAddIn
             // Start watching once Excel is fully ready (QueueAsMacro), not inside AutoOpen,
             // where Excel may still be starting and COM calls can fail.
             ExcelAsyncUtil.QueueAsMacro(StartWatcher);
+            Update.Updater.Init();   // finish or resume a self-update from last time
         }
         catch (Exception ex)
         {
@@ -101,6 +102,8 @@ public sealed class AddIn : IExcelAddIn
         // Last chance to deliver today's reports. Capped: Excel must still close quickly. Whatever
         // doesn't make it (no internet) stays in the journal and goes 15 s after Excel next opens.
         Sync.Flush(TimeSpan.FromSeconds(4));
+
+        Update.Updater.ApplyOnClose();   // swap in a staged new build once Excel releases the file
     }
 
     private static void StartWatcher()

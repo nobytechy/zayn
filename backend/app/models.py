@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -46,6 +46,8 @@ class Device(Base):
     epoch: Mapped[str] = mapped_column(String(64), default="")      # signature of the chain's first entry
     head_seq: Mapped[int] = mapped_column(Integer, default=0)
     head_hash: Mapped[str] = mapped_column(String(64), default="")
+    health: Mapped[dict | None] = mapped_column(JSON, nullable=True)   # last self-report: ok, last error
+    updated_to: Mapped[str] = mapped_column(String(30), default="")    # version an update was staged for
 
 
 class JournalEntry(Base):
@@ -177,3 +179,18 @@ class PolicySignoff(Base):
     user: Mapped[str] = mapped_column(String(120), unique=True)
     signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Release(Base):
+    """A build of the add-in the owner uploaded, for PCs to update themselves to. Only a few are
+    kept; the newest by uploaded_at is "latest". The bytes live in the database so they survive a
+    free-host restart (which wipes the disk)."""
+    __tablename__ = "releases"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    version: Mapped[str] = mapped_column(String(30), unique=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    filename: Mapped[str] = mapped_column(String(120), default="Zayn-AddIn64-packed.xll")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

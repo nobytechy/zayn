@@ -84,7 +84,7 @@ def test_a_paired_pc_syncs_and_the_owner_sees_it(client):
     a_session(j)
 
     r = client.post("/v1/sync", json={"epoch": j.epoch, "version": "0.25.0", "entries": j.lines}, headers=pc).json()
-    assert r == {"accepted_through": 4, "expected_seq": 5, "problem": None}
+    assert r == {"accepted_through": 4, "expected_seq": 5, "problem": None, "latest_version": None}
 
     o = owner(client)
     overview = client.get("/v1/owner/overview", headers=o).json()

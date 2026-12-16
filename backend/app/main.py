@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 
 from sqlalchemy.orm import Session
 
-from . import account, daily, exports, mailer, owner, people, rules, security, sync
+from . import account, daily, exports, mailer, owner, people, rules, security, sync, updates
 from .brain import FakePlanner, GeminiPlanner
 from .db import Database, is_cloud
 from .config import Settings
@@ -78,6 +78,7 @@ app.include_router(mailer.router)
 app.include_router(rules.router)
 app.include_router(people.router)
 app.include_router(exports.router)
+app.include_router(updates.router)
 
 # The owner's dashboard runs on another address (Vite on :5173 while developing, Netlify later).
 app.add_middleware(
@@ -92,7 +93,12 @@ app.add_middleware(
 @app.middleware("http")
 async def limit_size(request: Request, call_next):
     length = request.headers.get("content-length")
-    limit = 20_000_000 if request.url.path == "/v1/sync" else Settings().max_request_bytes   # a first sync sends history
+    if request.url.path == "/v1/sync":
+        limit = 20_000_000                    # a first sync sends the whole history
+    elif request.url.path == "/v1/owner/release":
+        limit = 60_000_000                    # an add-in build is a few MB
+    else:
+        limit = Settings().max_request_bytes
     if length and int(length) > limit:
         return JSONResponse({"detail": "request too large"}, status_code=413)
     return await call_next(request)

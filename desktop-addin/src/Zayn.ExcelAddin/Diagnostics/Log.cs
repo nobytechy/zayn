@@ -48,7 +48,11 @@ public static class Log
 
     public static void Warn(string message, Exception? ex = null) => Write(LogLevel.Warn, message, ex);
 
-    public static void Error(string message, Exception? ex = null) => Write(LogLevel.Error, message, ex);
+    public static void Error(string message, Exception? ex = null)
+    {
+        Update.Health.NoteError(ex == null ? message : $"{message}: {ex.Message}");
+        Write(LogLevel.Error, message, ex);
+    }
 
     private static void Write(LogLevel level, string message, Exception? ex)
     {

@@ -181,6 +181,7 @@ internal static class Sync
                     ["version"] = AppInfo.Version,
                     ["machine"] = Environment.MachineName,
                     ["user"] = Environment.UserName,
+                    ["health"] = Update.Health.Snapshot(),
                     ["entries"] = lines.Select(l => new Dictionary<string, object> { ["seq"] = l.Seq, ["line"] = l.Json, ["hash"] = l.Hash }).ToList(),
                 });
 
@@ -200,6 +201,10 @@ internal static class Sync
                 var answer = Json.Deserialize<Dictionary<string, object>>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
                 var accepted = Convert.ToInt64(answer["accepted_through"], System.Globalization.CultureInfo.InvariantCulture);
                 SetSynced(currentEpoch, accepted);
+                if (answer.TryGetValue("latest_version", out var latest) && latest is string lv)
+                {
+                    Update.Updater.NoteLatest(lv);   // download a newer build in the background
+                }
                 if (answer.TryGetValue("problem", out var problem) && problem is string p && p.Length > 0)
                 {
                     Log.Warn("Sync: the dashboard reported a problem with the records (the owner sees it)");   // never the details

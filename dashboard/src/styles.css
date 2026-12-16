@@ -561,3 +561,12 @@ select { width: auto; cursor: pointer; }
 .link-chip.signed { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .link-chip.mark { color: var(--review); border-color: #f0dcae; }
 .link-chip.mark:hover { background: var(--review-soft); }
+
+/* ── PC health + update ── */
+.health { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 0.85rem; }
+.health.ok { color: var(--ok); }
+.health.warn { color: var(--review); }
+.health.bad { color: var(--alert); }
+.upd { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; font-size: 0.72rem; font-weight: 700; }
+.upd.behind { background: #e8f0fe; color: #1a56c4; }
+.upd.pending { background: var(--review-soft); color: var(--review); }

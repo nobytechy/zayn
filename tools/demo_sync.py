@@ -128,8 +128,9 @@ def main() -> None:
                                             "journal_key": base64.b64encode(pc.key).decode()})
         paired.raise_for_status()
         device = {"Authorization": f"Bearer {paired.json()['token']}"}
-        answer = api.post("/v1/sync", json={"epoch": pc.lines[0]["hash"], "version": "0.25.0", "user": pc.user,
-                                            "machine": pc.name, "entries": pc.lines}, headers=device).json()
+        answer = api.post("/v1/sync", json={"epoch": pc.lines[0]["hash"], "version": "0.26.0", "user": pc.user,
+                                            "machine": pc.name, "health": {"ok": True, "last_error": "", "updated_to": ""},
+                                            "entries": pc.lines}, headers=device).json()
         print(f"{pc.name}: {answer['accepted_through']} records synced" + (f" (problem: {answer['problem']})" if answer["problem"] else ""))
 
     for name in ("rudo", "tendai"):   # signed the policy; chipo hasn't yet, so the dashboard flags it

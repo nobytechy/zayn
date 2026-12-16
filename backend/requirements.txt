@@ -10,6 +10,8 @@ alembic>=1.14
 # exports: reports to Excel and PDF (pure Python wheels, no system libraries)
 openpyxl>=3.1
 reportlab>=4.2
+# file uploads (new add-in builds)
+python-multipart>=0.0.9
 # time zones for emails on Windows (it has no system time-zone database for Python)
 tzdata>=2024.1
 # development

@@ -43,6 +43,7 @@ python -m pytest -q
 
 Putting it online (Supabase + Render + Netlify): see `docs/deploy.md`.
 Staff monitoring is disclosed through a signed policy, not an in-app popup: see `docs/monitoring-policy.md`.
+Self-update and PC health: the owner uploads new builds in the dashboard (Settings -> App updates); PCs update themselves. See decision 0010.
 
 The same backend receives the PCs' journals and serves the dashboard (see `dashboard/README.md`).
 

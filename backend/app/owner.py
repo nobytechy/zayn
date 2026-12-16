@@ -21,11 +21,19 @@ router = APIRouter(prefix="/v1/owner")
 ONLINE_MINUTES = 10
 
 
-def _device_view(d: Device) -> dict:
+def _device_view(d: Device, latest_version: str = "") -> dict:
     seen = _aware(d.last_seen) if d.last_seen else None
     online = seen is not None and now() - seen < timedelta(minutes=ONLINE_MINUTES)
+    quiet = seen is None or now() - seen > timedelta(hours=24)
+    health = d.health or None
+    from .updates import newer
+    behind = bool(latest_version) and bool(d.version) and newer(latest_version, d.version)
+    # "needs attention": reported a problem, or quiet for over a day, or an update staged but not applied
+    attention = (health is not None and not health.get("ok", True)) or (d.active and quiet) or bool(d.updated_to)
     return {"id": d.id, "name": d.name, "branch": d.branch, "machine": d.machine, "user": d.user, "version": d.version,
-            "active": d.active, "online": online, "last_seen": seen.isoformat() if seen else None, "records": d.head_seq}
+            "active": d.active, "online": online, "last_seen": seen.isoformat() if seen else None, "records": d.head_seq,
+            "health_ok": health.get("ok", True) if health else None, "last_error": health.get("last_error", "") if health else "",
+            "behind": behind, "latest_version": latest_version, "updating_to": d.updated_to or None, "attention": attention}
 
 
 def _session_view(w: WorkSession, devices: dict[str, Device]) -> dict:
@@ -173,7 +181,10 @@ def session(session_id: str, s: Session = Depends(db)):
 
 @router.get("/devices", dependencies=[Depends(owner)])
 def devices(s: Session = Depends(db)):
-    return [_device_view(d) for d in s.scalars(select(Device).order_by(Device.paired_at)).all()]
+    from .updates import latest
+    newest = latest(s)
+    top = newest.version if newest else ""
+    return [_device_view(d, top) for d in s.scalars(select(Device).order_by(Device.paired_at)).all()]
 
 
 class DeviceChange(BaseModel):

@@ -4,6 +4,7 @@ import { ago, api } from "../api";
 import { Icon } from "../components/Icon";
 import { PoweredBy } from "../components/PoweredBy";
 import { Card, Loading, PageHeader, Problem } from "../components/ui";
+import { AppUpdates } from "../components/AppUpdates";
 import { useAuth, useData } from "../lib/data";
 
 export default function Settings() {
@@ -118,6 +119,8 @@ export default function Settings() {
           </button>
         </div>
       </Card>
+
+      <AppUpdates />
 
       <Card title="About">
         <p className="muted">Zayn for Excel: the owner's dashboard.</p>
